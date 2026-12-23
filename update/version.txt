@@ -1,0 +1,2 @@
+version=1.0.0
+notes=The first shared version of Fracture: Jarvis learns your name, a Jarvis button for talking or typing, 28 voices, and your choice of brain - free AI on your PC, Claude or ChatGPT.

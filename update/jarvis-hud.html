@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>J.A.R.V.I.S.</title>
+<style>
+  :root {
+    --bg: #03060d; --ink: #cfeeff; --dim: #5d7f95; --line: rgba(120, 210, 255, .18);
+    --accent: #47d4ff; --accent2: #8a7dff; --warm: #ffb547; --ok: #5dffb0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: Bahnschrift, "Segoe UI", system-ui, sans-serif; cursor: none; }
+  body.mouse { cursor: default; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: absolute; inset: 0; pointer-events: none; }
+  .hud * { pointer-events: auto; }
+
+  header { position: absolute; top: 3.2vh; left: 3vw; right: 3vw; display: flex; justify-content: space-between; align-items: flex-start; }
+  .brand { letter-spacing: .55em; font-size: 2.1vh; font-weight: 600; color: var(--accent); text-shadow: 0 0 18px rgba(71,212,255,.55); }
+  .brand small { display: block; margin-top: .9vh; letter-spacing: .32em; font-size: 1.15vh; color: var(--dim); font-weight: 400; }
+  .clock { text-align: right; }
+  .clock .t { font-size: 4.4vh; font-weight: 300; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  .clock .d { font-size: 1.3vh; color: var(--dim); letter-spacing: .3em; text-transform: uppercase; margin-top: .4vh; }
+
+  .stats { position: absolute; left: 3vw; top: 17vh; width: 17vw; display: flex; flex-direction: column; gap: 1.4vh; }
+  .card { position: relative; padding: 1.4vh 1.2vw 1.3vh; border: 1px solid var(--line); background: linear-gradient(135deg, rgba(71,212,255,.07), rgba(71,212,255,.01));
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+  .card::before { content: ""; position: absolute; left: 0; top: 0; width: 3px; height: 100%; background: var(--accent); opacity: .7; }
+  .card .k { font-size: 1.15vh; letter-spacing: .28em; color: var(--dim); text-transform: uppercase; }
+  .card .v { font-size: 3.3vh; font-weight: 300; margin-top: .4vh; font-variant-numeric: tabular-nums; }
+  .card .v small { font-size: 1.5vh; color: var(--dim); margin-left: .4vw; }
+  .bar { height: 3px; background: rgba(120,210,255,.12); margin-top: .9vh; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); width: 0; transition: width .6s; }
+
+  .panel { position: absolute; right: 3vw; top: 17vh; width: 23vw; height: 60vh; border: 1px solid var(--line);
+    background: linear-gradient(160deg, rgba(71,212,255,.06), rgba(10,20,40,.35)); display: flex; flex-direction: column;
+    clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; background: none; border: 0; color: var(--dim); font: inherit; font-size: 1.25vh; letter-spacing: .25em; text-transform: uppercase;
+    padding: 1.5vh 0; cursor: pointer; position: relative; }
+  .tabs button.on { color: var(--ink); }
+  .tabs button.on::after { content: ""; position: absolute; left: 20%; right: 20%; bottom: -1px; height: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+  .tabbody { flex: 1; position: relative; overflow: hidden; }
+  .page { position: absolute; inset: 0; padding: 1.8vh 1.3vw; overflow: auto; display: none; scrollbar-width: none; }
+  .page.on { display: block; }
+  .page h3 { font-size: 1.2vh; letter-spacing: .3em; color: var(--dim); font-weight: 400; text-transform: uppercase; margin: 0 0 1.2vh; }
+  .item { font-size: 1.6vh; line-height: 1.45; padding: .9vh 0; border-bottom: 1px dashed rgba(120,210,255,.1); color: #bfe2f5; }
+  .item b { color: var(--accent); font-weight: 500; }
+  #galaxy { position: absolute; inset: 0; }
+  .legend { position: absolute; left: 1.3vw; bottom: 1.4vh; font-size: 1.2vh; color: var(--dim); letter-spacing: .15em; }
+
+  .caption { position: absolute; left: 50%; bottom: 7vh; transform: translateX(-50%); width: 48vw; text-align: center; }
+  .caption .you { font-size: 1.7vh; color: var(--dim); letter-spacing: .05em; min-height: 2.4vh; transition: opacity .6s; }
+  .caption .you span { color: var(--accent2); letter-spacing: .3em; font-size: 1.2vh; margin-right: .8vw; }
+  .caption .him { font-size: 2.6vh; font-weight: 300; line-height: 1.4; margin-top: 1.2vh; min-height: 3.6vh; text-shadow: 0 0 22px rgba(71,212,255,.35); transition: opacity .8s; }
+  .state { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); font-size: 1.3vh; letter-spacing: .6em; color: var(--accent); text-transform: uppercase; opacity: .85; }
+  .foot { position: absolute; left: 3vw; bottom: 3vh; font-size: 1.15vh; color: var(--dim); letter-spacing: .25em; }
+  .foot i { display: inline-block; width: .7vh; height: .7vh; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); margin-right: .6vw; vertical-align: middle; }
+  .foot.off i { background: #ff5d6c; box-shadow: 0 0 8px #ff5d6c; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="hud">
+  <header>
+    <div class="brand">J.A.R.V.I.S.<small>Personal intelligence &middot; <span id="ownername"></span></small></div>
+    <div class="clock"><div class="t" id="time">--:--</div><div class="d" id="date"></div></div>
+  </header>
+
+  <div class="state" id="state">online</div>
+
+  <div class="stats">
+    <div class="card"><div class="k">Skills</div><div class="v" id="sSkills">0</div></div>
+    <div class="card"><div class="k">Memories</div><div class="v" id="sMem">0</div></div>
+    <div class="card"><div class="k">Tasks completed</div><div class="v" id="sTasks">0</div></div>
+    <div class="card"><div class="k">Devices linked</div><div class="v" id="sDev">0</div></div>
+    <div class="card"><div class="k">AI today</div><div class="v" id="sSpend">$0.00<small>/ $1</small></div><div class="bar"><i id="sSpendBar"></i></div></div>
+    <div class="card"><div class="k">Online for</div><div class="v" id="sUp">0m</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="tabs">
+      <button class="on" data-p="skills">Skills</button>
+      <button data-p="memory">Memory</button>
+      <button data-p="persona">Persona</button>
+      <button data-p="activity">Activity</button>
+    </div>
+    <div class="tabbody">
+      <div class="page on" id="p-skills"><canvas id="galaxy"></canvas><div class="legend" id="legend">Galaxy &middot; skills by area</div></div>
+      <div class="page" id="p-memory"><h3>What I know about you</h3><div id="memList"></div></div>
+      <div class="page" id="p-persona"><h3>Personality</h3><div id="persona" class="item"></div><h3 style="margin-top:2.4vh">Lessons learned</h3><div id="lessons"></div></div>
+      <div class="page" id="p-activity"><h3>Recent requests</h3><div id="recent"></div></div>
+    </div>
+  </div>
+
+  <div class="caption">
+    <div class="you" id="you"></div>
+    <div class="him" id="him"></div>
+  </div>
+
+  <div class="foot" id="foot"><i></i><span id="footText">Connected</span></div>
+</div>
+
+<script>
+const port = new URLSearchParams(location.search).get('port') || '47321';
+const API = 'http://127.0.0.1:' + port + '/jarvis/state';
+
+// ---------- background: stars + the orb + HUD rings ----------
+const cv = document.getElementById('bg'), cx = cv.getContext('2d');
+let W = 0, H = 0, DPR = Math.min(2, devicePixelRatio || 1);
+function size() { W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+addEventListener('resize', size); size();
+
+const stars = Array.from({ length: 260 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.2 + .2, a: Math.random() * .5 + .1, s: Math.random() * .002 + .0004 }));
+const N = 1400, pts = [];
+for (let i = 0; i < N; i++) {           // points spread evenly over a sphere
+  const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = Math.PI * (3 - Math.sqrt(5)) * i;
+  pts.push({ x: Math.cos(th) * r, y, z: Math.sin(th) * r, j: Math.random() * Math.PI * 2 });
+}
+const MOODS = {
+  idle:      { c: [71, 212, 255],  spin: .15, amp: .02, glow: .35, label: 'standing by' },
+  listening: { c: [140, 235, 255], spin: .25, amp: .05, glow: .65, label: 'listening' },
+  thinking:  { c: [138, 125, 255], spin: .9,  amp: .07, glow: .55, label: 'thinking' },
+  talking:   { c: [95, 225, 255],  spin: .3,  amp: .16, glow: .8,  label: 'speaking' },
+  working:   { c: [255, 181, 71],  spin: .6,  amp: .06, glow: .55, label: 'working' },
+  offline:   { c: [255, 93, 108],  spin: .05, amp: .01, glow: .2,  label: 'offline' }
+};
+let mood = 'idle', cur = { ...MOODS.idle, c: [...MOODS.idle.c] }, rot = 0, t0 = performance.now(), ringPulse = 0;
+function lerp(a, b, k) { return a + (b - a) * k; }
+
+function frame(now) {
+  const t = (now - t0) / 1000, tgt = MOODS[mood] || MOODS.idle;
+  for (const k of ['spin', 'amp', 'glow']) cur[k] = lerp(cur[k], tgt[k], .05);
+  for (let i = 0; i < 3; i++) cur.c[i] = lerp(cur.c[i], tgt.c[i], .05);
+  const [R, G, B] = cur.c.map(Math.round);
+  cx.fillStyle = '#03060d'; cx.fillRect(0, 0, W, H);
+
+  // stars drifting
+  for (const s of stars) { s.x -= s.s; if (s.x < 0) s.x = 1; cx.globalAlpha = s.a * (.6 + .4 * Math.sin(t * 2 + s.y * 40)); cx.fillStyle = '#9fd8ff'; cx.fillRect(s.x * W, s.y * H, s.r, s.r); }
+  cx.globalAlpha = 1;
+
+  const ox = W / 2, oy = H * .46, base = Math.min(W, H) * .17;
+  // glow
+  const g = cx.createRadialGradient(ox, oy, 0, ox, oy, base * 2.6);
+  g.addColorStop(0, `rgba(${R},${G},${B},${.28 * cur.glow})`); g.addColorStop(.45, `rgba(${R},${G},${B},${.08 * cur.glow})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = g; cx.fillRect(0, 0, W, H);
+
+  // the orb: a sphere of particles that breathes, and ripples like a voice when he talks
+  rot += cur.spin * .016;
+  const talkWave = mood === 'talking' ? (Math.sin(t * 13) * .5 + Math.sin(t * 7.3) * .35 + Math.sin(t * 21) * .25) : 0;
+  const cy = Math.cos(rot), sy = Math.sin(rot), tilt = .35, ct = Math.cos(tilt), st = Math.sin(tilt);
+  for (const p of pts) {
+    let x = p.x * cy - p.z * sy, z = p.x * sy + p.z * cy, y = p.y;
+    const y2 = y * ct - z * st; z = y * st + z * ct; y = y2;
+    const wob = 1 + cur.amp * Math.sin(t * 3 + p.j + p.y * 6) + cur.amp * talkWave * Math.sin(p.j * 3 + t * 9) + .015 * Math.sin(t * 1.3);
+    const rr = base * wob, depth = (z + 1.6) / 2.6;
+    const px = ox + x * rr, py = oy + y * rr, sz = .6 + depth * 1.9;
+    cx.globalAlpha = .15 + depth * .85;
+    cx.fillStyle = `rgb(${Math.min(255, R + depth * 60)},${Math.min(255, G + depth * 30)},${B})`;
+    cx.fillRect(px, py, sz, sz);
+  }
+  cx.globalAlpha = 1;
+  // core
+  const core = cx.createRadialGradient(ox, oy, 0, ox, oy, base * .45);
+  core.addColorStop(0, `rgba(255,255,255,${.55 + .35 * cur.glow})`); core.addColorStop(.3, `rgba(${R},${G},${B},.5)`); core.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = core; cx.beginPath(); cx.arc(ox, oy, base * .45 * (1 + .08 * talkWave), 0, Math.PI * 2); cx.fill();
+
+  // HUD rings with ticks, turning at different speeds
+  cx.strokeStyle = `rgba(${R},${G},${B},.35)`; cx.lineWidth = 1;
+  ring(ox, oy, base * 1.45, t * .12, 120, 4, .25);
+  ring(ox, oy, base * 1.62, -t * .07, 60, 9, .45);
+  arcs(ox, oy, base * 1.85, t * .2, R, G, B);
+  // listening: rings flow outwards
+  if (mood === 'listening') ringPulse = (ringPulse + .012) % 1; else ringPulse = lerp(ringPulse, 0, .05);
+  if (ringPulse > .01) for (let k = 0; k < 3; k++) { const f = (ringPulse + k / 3) % 1; cx.strokeStyle = `rgba(${R},${G},${B},${(1 - f) * .5})`; cx.beginPath(); cx.arc(ox, oy, base * (1.1 + f * 1.3), 0, Math.PI * 2); cx.stroke(); }
+
+  requestAnimationFrame(frame);
+}
+function ring(x, y, r, a, n, len, alpha) {
+  cx.save(); cx.translate(x, y); cx.rotate(a); cx.globalAlpha = alpha;
+  cx.beginPath(); cx.arc(0, 0, r, 0, Math.PI * 2); cx.stroke();
+  for (let i = 0; i < n; i++) { const an = i / n * Math.PI * 2, l = i % 5 === 0 ? len * 2 : len; cx.beginPath(); cx.moveTo(Math.cos(an) * r, Math.sin(an) * r); cx.lineTo(Math.cos(an) * (r + l), Math.sin(an) * (r + l)); cx.stroke(); }
+  cx.restore(); cx.globalAlpha = 1;
+}
+function arcs(x, y, r, a, R, G, B) {
+  cx.save(); cx.translate(x, y); cx.rotate(a); cx.lineWidth = 2.5; cx.strokeStyle = `rgba(${R},${G},${B},.6)`;
+  for (let i = 0; i < 3; i++) { cx.beginPath(); cx.arc(0, 0, r, i * 2.1, i * 2.1 + .9); cx.stroke(); }
+  cx.restore(); cx.lineWidth = 1;
+}
+requestAnimationFrame(frame);
+
+// ---------- skills galaxy ----------
+const gc = document.getElementById('galaxy'), gx = gc.getContext('2d');
+let skills = [], gW = 0, gH = 0;
+const COLORS = ['#47d4ff', '#8a7dff', '#5dffb0', '#ffb547', '#ff7ac6', '#7ab8ff', '#c8ff6a', '#ff8f5d', '#a0f0ff'];
+function gsize() { const r = gc.parentElement.getBoundingClientRect(); gW = r.width; gH = r.height; gc.width = gW * DPR; gc.height = gH * DPR; gx.setTransform(DPR, 0, 0, DPR, 0, 0); }
+new ResizeObserver(gsize).observe(gc.parentElement);
+function galaxy(now) {
+  const t = now / 1000;
+  gx.clearRect(0, 0, gW, gH);
+  if (skills.length && document.getElementById('p-skills').classList.contains('on')) {
+    const cx0 = gW / 2, cy0 = gH * .47, R0 = Math.min(gW, gH) * .33;
+    gx.font = `${Math.max(10, gH * .022)}px Bahnschrift, Segoe UI`; gx.textAlign = 'center';
+    skills.forEach((grp, i) => {
+      const an = i / skills.length * Math.PI * 2 + t * .03, x = cx0 + Math.cos(an) * R0, y = cy0 + Math.sin(an) * R0 * .82, col = COLORS[i % COLORS.length];
+      gx.strokeStyle = col + '22'; gx.beginPath(); gx.moveTo(cx0, cy0); gx.lineTo(x, y); gx.stroke();
+      const items = grp.slice(1);
+      items.forEach((s, j) => {
+        const a2 = j / items.length * Math.PI * 2 + t * (.25 + i * .02), rr = 14 + (j % 3) * 7;
+        const sx = x + Math.cos(a2) * rr, sy = y + Math.sin(a2) * rr * .8;
+        gx.fillStyle = col; gx.globalAlpha = .55 + .45 * Math.sin(t * 2 + j); gx.beginPath(); gx.arc(sx, sy, 1.8, 0, Math.PI * 2); gx.fill();
+      });
+      gx.globalAlpha = 1; gx.shadowColor = col; gx.shadowBlur = 14; gx.fillStyle = col;
+      gx.beginPath(); gx.arc(x, y, 4.5, 0, Math.PI * 2); gx.fill(); gx.shadowBlur = 0;
+      gx.fillStyle = '#cfeeff'; gx.fillText(grp[0] + ' · ' + items.length, x, y + 38);
+    });
+    gx.shadowColor = '#47d4ff'; gx.shadowBlur = 20; gx.fillStyle = '#e9fbff'; gx.beginPath(); gx.arc(cx0, cy0, 6, 0, Math.PI * 2); gx.fill(); gx.shadowBlur = 0;
+    gx.fillStyle = '#5d7f95'; gx.fillText('JARVIS', cx0, cy0 + 22);
+  }
+  requestAnimationFrame(galaxy);
+}
+requestAnimationFrame(galaxy);
+
+// ---------- tabs ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.p));
+  gsize();
+});
+let tabIdx = 0;
+setInterval(() => {   // the tabs turn by themselves, like a status screen
+  if (document.body.classList.contains('mouse')) return;
+  const bs = [...document.querySelectorAll('.tabs button')]; tabIdx = (tabIdx + 1) % bs.length; bs[tabIdx].click();
+}, 15000);
+let mouseT; addEventListener('mousemove', () => { document.body.classList.add('mouse'); clearTimeout(mouseT); mouseT = setTimeout(() => document.body.classList.remove('mouse'), 4000); });
+addEventListener('keydown', e => { if (e.key === 'Escape') window.close(); });
+
+// ---------- clock ----------
+function clock() {
+  const d = new Date();
+  document.getElementById('time').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  document.getElementById('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
+setInterval(clock, 1000); clock();
+
+// ---------- live state ----------
+let lastSaid = '', typing = null;
+function esc(s) { return (s || '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+function typeOut(el, text) {
+  clearInterval(typing); el.textContent = ''; el.style.opacity = 1; let i = 0;
+  typing = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(typing); }, 28);
+}
+function dur(s) { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + 'h ' + m + 'm' : m + 'm'; }
+async function poll() {
+  try {
+    const r = await fetch(API, { cache: 'no-store' }); const d = JSON.parse(await r.text());
+    mood = d.mood || 'idle';
+    document.getElementById('state').textContent = (MOODS[mood] || MOODS.idle).label;
+    skills = d.skills || [];
+    const nSkills = skills.reduce((n, g) => n + g.length - 1, 0);
+    document.getElementById('sSkills').textContent = nSkills;
+    const s = d.slow || {};
+    document.getElementById('sMem').textContent = s.memories != null ? s.memories : '—';
+    document.getElementById('sTasks').textContent = s.tasks != null ? s.tasks : '—';
+    document.getElementById('sDev').textContent = s.devices != null ? s.devices : '—';
+    document.getElementById('sSpend').innerHTML = '$' + (+d.spend).toFixed(2) + '<small>/ $' + (+d.budget).toFixed(0) + '</small>';
+    document.getElementById('sSpendBar').style.width = Math.min(100, d.spend / Math.max(.01, d.budget) * 100) + '%';
+    document.getElementById('sUp').textContent = dur(d.uptime);
+    const you = document.getElementById('you');
+    you.innerHTML = d.heard && d.heardAgo < 20000 ? '<span>YOU</span>' + esc(d.heard) : ''; you.style.opacity = d.heardAgo < 20000 ? 1 : 0;
+    const him = document.getElementById('him');
+    if (d.said && d.said !== lastSaid && d.saidAgo < 15000) { lastSaid = d.said; typeOut(him, d.said); }
+    if (d.saidAgo > 20000) him.style.opacity = 0;
+    if (s.memory) document.getElementById('memList').innerHTML = s.memory.slice().reverse().map(m => '<div class="item">' + esc(m) + '</div>').join('') || '<div class="item">Nothing yet</div>';
+    document.getElementById('persona').textContent = s.personality || ('Sharp, loyal, a little dry.' + (s.name ? ' Calls you ' + s.name + '.' : ''));
+    if (s.name !== undefined) document.getElementById('ownername').textContent = s.name;
+    if (s.lessons) document.getElementById('lessons').innerHTML = s.lessons.slice().reverse().map(m => '<div class="item">' + esc(m) + '</div>').join('');
+    document.getElementById('recent').innerHTML = (d.recent || []).slice().reverse().map(m => '<div class="item">' + esc(m).replace(/^(\S+)/, '<b>$1</b>') + '</div>').join('') || '<div class="item">Nothing yet</div>';
+    const foot = document.getElementById('foot'); foot.classList.remove('off');
+    document.getElementById('footText').textContent = 'Connected · controlling the ' + (d.device === 'tv' ? 'TV' : 'PC') + (s.audio ? ' · sound: ' + s.audio.replace(/\s*\(.*\)$/, '') : '') + (s.local ? ' · local AI ready' : '');
+  } catch (e) {
+    mood = 'offline'; document.getElementById('state').textContent = 'offline';
+    document.getElementById('foot').classList.add('off'); document.getElementById('footText').textContent = 'Fracture isn\'t running';
+  }
+  setTimeout(poll, 350);
+}
+poll();
+</script>
+</body>
+</html>
