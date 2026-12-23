@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "Fracture - TV Mode",
+  "version": "4.21",
+  "description": "PS5-style D-pad navigation with a highlight on every movie, show and video, plus the TV Hub keyboard when you pick a search box.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*"
+      ],
+      "js": [
+        "netflix-seek.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "yt-quality.js"
+      ],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:47321/*",
+    "http://127.0.0.1:47322/*",
+    "<all_urls>"
+  ],
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting"
+  ]
+}
