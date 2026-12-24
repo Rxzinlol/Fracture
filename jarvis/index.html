@@ -90,7 +90,7 @@
   <div class="card">
     <div class="orb big"><i></i></div>
     <h2>Connect to your Jarvis</h2>
-    <p>On your PC, tell Jarvis <b>"pair my phone"</b>. Type the code he puts on the screen.</p>
+    <p>On your PC, tell Jarvis <b>"pair my phone"</b> and scan the QR code with your camera. Or type the code under it here.</p>
     <input id="code" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocapitalize="characters" autocomplete="off" spellcheck="false">
     <div class="err" id="pairErr"></div>
     <button class="btn" id="pairBtn">Connect</button>
@@ -338,7 +338,11 @@
   showName(); toggleSpeak(speak);
   for (const h of history) bubble(h.k, h.t);
   scroll();
-  if (!secret) { $("pair").classList.add("show"); status("wait"); }
+  // opened from the QR code on the PC: the code rides in the #fragment (never sent to any server) - connect right away
+  const hp = (location.hash.match(/[#&]p=([A-Za-z0-9-]{16,19})/) || [])[1];
+  if (hp) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  if (hp && normCode(hp) !== secret) { $("pair").classList.add("show"); $("code").value = normCode(hp).replace(/(.{4})(?=.)/g, "$1-"); status("wait"); $("pairBtn").click(); }
+  else if (!secret) { $("pair").classList.add("show"); status("wait"); }
   else setup(secret).then(() => { listen(); status("wait"); send({ t: "sync" }).catch(() => status("off")); });
 })();
 </script>
