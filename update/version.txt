@@ -1,2 +1,2 @@
-version=1.2.6
-notes=The phone app now connects (it uses a relay that phones can reach), QR code phone pairing, setup help in the chat box, paste any TikTok or YouTube link to have Jarvis learn from it, and Jarvis friends.
+version=1.2.7
+notes=Talk to Jarvis from your phone with the big talk button and hear him answer in his own voice, phone answers never open the PC mic, and "edit me a video" makes a film with the Lemo-Opuscar skill if you have it.

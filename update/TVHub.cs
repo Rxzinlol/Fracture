@@ -3529,6 +3529,59 @@ while ($true) {
                 return Convert.ToBase64String(all);
             }
         }
+        // voice clips: the same encryption, raw bytes, sent as relay attachments on their own topic
+        static string Files() { return "klyne-" + Hex(Sha("klyne-phone-files:" + Secret)).Substring(0, 28); }
+        public static byte[] EncBytes(byte[] data)
+        {
+            using (System.Security.Cryptography.AesCryptoServiceProvider aes = new System.Security.Cryptography.AesCryptoServiceProvider())
+            {
+                aes.Key = Sha("klyne-phone-key:" + Secret); aes.GenerateIV();
+                byte[] ct; using (System.Security.Cryptography.ICryptoTransform e = aes.CreateEncryptor()) ct = e.TransformFinalBlock(data, 0, data.Length);
+                byte[] all = new byte[16 + ct.Length + 32]; Buffer.BlockCopy(aes.IV, 0, all, 0, 16); Buffer.BlockCopy(ct, 0, all, 16, ct.Length);
+                Buffer.BlockCopy(Mac(all, 16 + ct.Length), 0, all, 16 + ct.Length, 32);
+                return all;
+            }
+        }
+        public static byte[] DecBytes(byte[] all)
+        {
+            try
+            {
+                if (all == null || all.Length < 64) return null;
+                int n = all.Length - 32; byte[] want = Mac(all, n); int diff = 0;
+                for (int i = 0; i < 32; i++) diff |= want[i] ^ all[n + i];
+                if (diff != 0) return null;
+                using (System.Security.Cryptography.AesCryptoServiceProvider aes = new System.Security.Cryptography.AesCryptoServiceProvider())
+                {
+                    aes.Key = Sha("klyne-phone-key:" + Secret); byte[] iv = new byte[16]; Buffer.BlockCopy(all, 0, iv, 0, 16); aes.IV = iv;
+                    using (System.Security.Cryptography.ICryptoTransform d = aes.CreateDecryptor()) return d.TransformFinalBlock(all, 16, n - 16);
+                }
+            }
+            catch (Exception) { return null; }
+        }
+        // only files on the relay itself are fetched
+        public static byte[] Download(string url)
+        {
+            if (!url.StartsWith(Relay + "file/") || url.Length > 200) return null;
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                using (WebClient wc = new WebClient()) { byte[] b = wc.DownloadData(url); return b.Length > 3000000 ? null : DecBytes(b); }
+            }
+            catch (Exception ex) { Log.Write("phone: couldn't get a voice clip - " + ex.Message); return null; }
+        }
+        // encrypted file -> the relay; returns its address (or null)
+        public static string Upload(byte[] data)
+        {
+            try
+            {
+                byte[] enc = EncBytes(data); if (enc.Length > 1900000) return null;
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                string resp;
+                using (WebClient wc = new WebClient()) { wc.Headers["Filename"] = "v.bin"; resp = Encoding.UTF8.GetString(wc.UploadData(Relay + Files(), "PUT", enc)); }
+                Match m = Regex.Match(resp, "\"url\"\\s*:\\s*\"(https://[^\"]+)\""); return m.Success ? m.Groups[1].Value : null;
+            }
+            catch (Exception ex) { Log.Write("phone: couldn't send a voice clip - " + ex.Message); return null; }
+        }
         static string Dec(string b64)
         {
             try
@@ -6377,7 +6430,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.6";
+        public const string Version = "1.2.7";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -8317,6 +8370,24 @@ Write-Output 'FILES OK'
             catch (Exception) { }
         }
         // speaks in the background; a new line cuts off the old one
+        // the same voice as out loud, into a file (for the phone app)
+        public static bool ToWav(string text, string wav)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            text = Regex.Replace(text, @"\s+-\s+", ". ").Replace("\r", " ").Replace("\n", " ").Trim();
+            string voice = Ids[Math.Max(0, Array.IndexOf(Names, Voice))];
+            bool ok = false;
+            try
+            {
+                string ev = Settings.Get("edgevoice", ""), gv = Settings.Get("geminivoice", "Charon");
+                if (ev.Length > 0) ok = EdgeSpeech(text, ev, wav);
+                else if (gv != "off") ok = VoiceAi.GeminiSpeech(text, gv, wav);
+                if (!ok) ok = KokoroReady && Synth(text, voice, wav, true);
+                if (!ok && PiperReady) ok = PiperSynth(text, wav);
+            }
+            catch (Exception ex) { Log.Write("phone voice: " + ex.Message); }
+            return ok && File.Exists(wav);
+        }
         public static void Speak(string text)
         {
             if (string.IsNullOrEmpty(text) || !Ready) return;
@@ -9260,6 +9331,25 @@ Write-Output 'FILES OK'
             if (who == "gemini") return CallGemini(sys, q, 800, 40000, null);
             if (who == "chatgpt") return CallOpenAi(sys, q, 800, 40000, null);
             return CallClaude(sys, q, 800, 40000, null, null);
+        }
+        public static string GeminiTranscribe(byte[] wav)
+        {
+            string k = GeminiKey(); if (k == null || Environment.TickCount - geminiCoolUntil < 0) return null;
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                string body = "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"inline_data\":{\"mime_type\":\"audio/wav\",\"data\":\"" + Convert.ToBase64String(wav) + "\"}},{\"text\":\"Write down exactly what is said in this recording, nothing else. If nothing is said, reply with nothing.\"}]}],\"generationConfig\":{\"maxOutputTokens\":300}}";
+                HttpWebRequest rq = (HttpWebRequest)WebRequest.Create("https://generativelanguage.googleapis.com/v1beta/models/" + GeminiModel(k) + ":generateContent");
+                rq.Method = "POST"; rq.ContentType = "application/json"; rq.Timeout = 30000; rq.Headers["x-goog-api-key"] = k;
+                byte[] data = Encoding.UTF8.GetBytes(body);
+                using (Stream st = rq.GetRequestStream()) st.Write(data, 0, data.Length);
+                string resp; using (WebResponse r = rq.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) resp = sr.ReadToEnd();
+                StringBuilder all = new StringBuilder();
+                foreach (Match m in Regex.Matches(resp, "\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""))
+                { string t = m.Groups[1].Value; try { t = Regex.Unescape(t); } catch (Exception) { } all.Append(t); }
+                return all.ToString().Trim();
+            }
+            catch (Exception ex) { Log.Write("gemini transcribe: " + ex.Message); return null; }
         }
         public static string GeminiText(string system, string user, int maxTokens) { return CallGemini(system, user, maxTokens, 60000, null); }
         public static string GeminiVision(string system, string user, string jpegB64, int maxTokens) { return CallGemini(system, user, maxTokens, 45000, jpegB64); }
@@ -16855,6 +16945,24 @@ Write-Output 'FILES OK'
             PhoneLink.Start();
         }
         void PhoneReply(string kind, string text) { PhoneLink.Send(JarvisFriends.Json("t", kind, "text", text, "name", Bot.Name)); }
+        // spoken replies on the phone: the text goes right away, his real voice follows a moment later
+        volatile bool phoneSpeak; int phoneVoiceN;
+        void PhoneSay(string s)
+        {
+            int n = ++phoneVoiceN; string id = DateTime.Now.Ticks.ToString("x");
+            PhoneLink.Send(JarvisFriends.Json("t", "say", "text", s, "name", Bot.Name, "id", id));
+            if (!phoneSpeak) return;
+            new Thread(delegate()
+            {
+                string wav = Path.Combine(Path.GetTempPath(), "klyne-phone-say-" + n + ".wav");
+                try
+                {
+                    if (Tts.ToWav(s, wav)) { string url = PhoneLink.Upload(File.ReadAllBytes(wav)); if (url != null) PhoneLink.Send(JarvisFriends.Json("t", "audio", "url", url, "id", id)); }
+                }
+                catch (Exception ex) { Log.Write("phone voice: " + ex.Message); }
+                finally { try { File.Delete(wav); } catch (Exception) { } }
+            }) { IsBackground = true }.Start();
+        }
         void PhoneEvent(string json)
         {
             string t = VoiceAi.Field(json, "t");
@@ -16867,7 +16975,45 @@ Write-Output 'FILES OK'
                 return;
             }
             if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
+            if (t == "voice")
+            {
+                string url = VoiceAi.Field(json, "url"); phoneSpeak = true;
+                phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+                new Thread(delegate()
+                {
+                    string heard = "";
+                    try
+                    {
+                        byte[] wav = PhoneLink.Download(url);
+                        if (wav != null)
+                        {
+                            string f = Path.Combine(Path.GetTempPath(), "klyne-phone-voice.wav"); File.WriteAllBytes(f, wav);
+                            int ms = 0;
+                            if (Whisper.Ready) heard = Whisper.Transcribe(f, Bot.Name + ", " + WhisperPrompt(), out ms) ?? "";
+                            if (heard.Trim().Length == 0) heard = VoiceAi.GeminiTranscribe(wav) ?? "";
+                            try { File.Delete(f); } catch (Exception) { }
+                            Log.Write("phone voice: heard \"" + heard + "\" (" + (wav.Length / 1024) + " KB, " + ms + " ms)");
+                        }
+                    }
+                    catch (Exception ex) { Log.Write("phone voice: " + ex.Message); }
+                    string h2 = Regex.Replace(heard ?? "", "(?i)^\\s*(hey\\s+)?" + Regex.Escape(Bot.Name) + "[,.!]?\\s*", "").Trim();
+                    try
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            if (h2.Length < 2) { PhoneReply("heard", ""); PhoneReply("say", "I didn't catch that - try again"); return; }
+                            PhoneReply("heard", h2);
+                            if (gameMode || GameStillRunning()) { PhoneReply("say", "You're in a game on the PC right now, so I'm not touching anything until it's over"); return; }
+                            phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+                            phoneCmd = true; try { CommandHeard(h2); } finally { phoneCmd = false; }
+                        }));
+                    }
+                    catch (Exception) { }
+                }) { IsBackground = true }.Start();
+                return;
+            }
             if (t != "msg" && t != "learn") return;
+            phoneSpeak = VoiceAi.Field(json, "spk") == "1";
             if (gameMode || GameStillRunning()) { PhoneReply("say", "You're in a game on the PC right now, so I'm not touching anything until it's over. Text me again after"); return; }
             if (t == "learn")
             {
@@ -16915,6 +17061,25 @@ Write-Output 'FILES OK'
             }
             catch (Exception ex) { Log.Write("phone: pair window - " + ex.Message); ShowToast("Phone app: rxzinlol.github.io/Klyne/jarvis   Code: " + PhoneLink.Pretty(s)); }
             Say("Scan the code on the screen with your phone's camera and tap the link. Then in Safari tap Share and Add to Home Screen, and you can text me from anywhere" + (fresh ? ". Your old phone is disconnected" : ""));
+            return true;
+        }
+        // "edit me a video", "make me a video about ...", "make a film in the watercolor style ...": a background Claude Code job
+        // using the Lemo-Opuscar film skill (installed for Claude Code on this PC); finished videos go to Videos\\Klyne Films
+        static bool FilmSkillInstalled { get { try { return Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "lemo-opuscar")); } catch (Exception) { return false; } } }
+        bool VideoCommand(string text)
+        {
+            string t = (text ?? "").Trim(); string lo = Regex.Replace(t.ToLowerInvariant(), "[^a-z0-9' ]", " "); lo = Regex.Replace(lo, "\\s+", " ").Trim();
+            if (!Regex.IsMatch(lo, "^(?:hey |yo )?(?:please |can you |could you |go |i want you to |i need you to )?(?:edit|make|create|cut|produce|render|put together|do)(?: me| us)?(?: a| an| my| this| that| the)?(?: new| quick| short| cool| sick| fire)? (?:video|film|short|movie|edit|montage|promo|explainer|animation|music video|clip|tiktok|reel|trailer|intro)\\b")) return false;
+            if (!FilmSkillInstalled) return false;                 // without the film skill: the normal way
+            if (gameMode || GameStillRunning()) { Say("I'll make that after your game"); return true; }
+            string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Klyne Films");
+            try { Directory.CreateDirectory(outDir); } catch (Exception) { }
+            string task = Me.Name + " asked: \"" + t.Replace("\"", "'") + "\". Make it with the lemo-opuscar skill (the Lemo-Opuscar film styles - it is installed for you). " +
+                "Work in this folder: " + outDir + " (cd there first; the film's project folder goes inside it). " +
+                "If he didn't name a style, pick the one that fits best and say which. Don't ask him questions - he's not watching: make sensible choices for length (about 30-45 seconds unless he said), narration and music, and write them in the treatment. " +
+                "If what he wants is only a plain edit of a video file he already has (trim, cut, join, captions, speed), do that with ffmpeg instead and save the result in the same folder. " +
+                "Never install system software; Node, ffmpeg, Python and Git are already on this PC. Final reply: 1-2 spoken sentences - what you made and the file name.";
+            ClaudeHelp(task, null);
             return true;
         }
         // setup help, typed in the chat box or asked out loud: how the newer features work and how to turn them on
@@ -18088,7 +18253,7 @@ Write-Output 'FILES OK'
         {
             string t = (text ?? "").Trim(); string lo = t.ToLowerInvariant();
             // phone app / friends / setup help / a pasted video link: answered right here, never sent off as a coding job
-            if (PhoneCommand(t) || SetupHelp(t) || FriendsCommand(t)) return;
+            if (PhoneCommand(t) || SetupHelp(t) || FriendsCommand(t) || VideoCommand(t)) return;
             { Match vl = Regex.Match(t, "https?://\\S+"); if (vl.Success && Regex.IsMatch(vl.Value, VideoSites)) { WatchAndLearn(t.Replace(vl.Value, "").Trim(), vl.Value); return; } }
             bool quick = Regex.IsMatch(lo, "\\b(netflix|youtube|spotify|disney|hbo|hulu|peacock|paramount|tubi|crunchyroll|twitch|prime video|tv|lights?|volume|mute|unmute|playlist|song|music|episode|season|pause|resume|skip|fortnite|game mode|full ?screen|brightness|captions?|subtitles?|doordash|indeed)\\b")
                          || Regex.IsMatch(lo, "^(open|play|put on|watch|turn|pause|stop|close|quit|go (home|back)|search|skip|next|previous|mute|unmute|volume|lights?|what time|hey|hi|hello|thanks|thank you)\\b");
@@ -19788,7 +19953,8 @@ Write-Output 'FILES OK'
             if (RenameCommand(text)) return;
             if (ReleaseCommand(text)) return;
             if (PhoneCommand(text)) return;
-            if (SetupHelp(text)) return;         // "pair my phone": the Klyne phone app
+            if (SetupHelp(text)) return;
+            if (VideoCommand(text)) return;          // "edit me a video": the film skill, in the background         // "pair my phone": the Klyne phone app
             if (FriendsCommand(text)) return;         // friend codes, friend requests, chatting with other people's Jarvis         // "roll out the update": publishes this PC's Klyne to everyone (asks first)          // "change your name to Friday": from now on he answers to that name          // "out of PC mode" / "PC mode": done right here, never left to the AI
             // "make yourself smarter at X" / "get better at X" / "learn how to X better": Claude Code researches it online and upgrades Jarvis in the background
             {
@@ -22984,7 +23150,7 @@ Write-Output 'FILES OK'
             try { if (chat != null && !chat.IsDisposed && chat.Visible) chat.Add("Jarvis", s); } catch (Exception) { }
             if (PhoneActive)
             {
-                PhoneReply("say", s); phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+                PhoneSay(s); phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
                 lock (stepLk) if (stepOut != null) stepOut.Add(s);
                 aiThinking = false; return;
             }
@@ -23055,6 +23221,7 @@ Write-Output 'FILES OK'
         }
         void FollowUp()
         {
+            if (PhoneActive) return;          // he is on his phone: never open the PC mic for a follow-up
             if (Environment.TickCount - goneUntil < 0) return;
             if (gameMode && !jarvisInGame) return;          // in a game only when he opened Jarvis himself
             int g = Tts.Gen, t0 = Environment.TickCount;          // Speak() already counted this line
@@ -23075,6 +23242,8 @@ Write-Output 'FILES OK'
             Log.Write("answer: " + (a.Length > 300 ? a.Substring(0, 300) : a));
             lock (stepLk) if (stepOut != null) stepOut.Add(a);
             aiThinking = false;
+            // he asked from his phone: the answer goes there (no speaking or listening on the PC)
+            if (PhoneActive) { PhoneSay(a); phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil; return; }
             if (OrbOn) { try { Orb().Say(a); } catch (Exception) { ShowToast(a); } }
             else ShowToast((lastHeard.Length > 0 ? lastHeard.TrimEnd('?', '.') + "?" : "Klyne") + "  -  " + a);
             toastUntil = Environment.TickCount + Math.Max(6000, a.Length * 70);
