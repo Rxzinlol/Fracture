@@ -8,3 +8,5 @@ TV Mode Extension/content.js
 TV Mode Extension/manifest.json
 TV Mode Extension/netflix-seek.js
 TV Mode Extension/yt-quality.js
+pads/pad-ps5.png
+pads/pad-kbm.png
