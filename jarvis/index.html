@@ -46,6 +46,11 @@
   .rb { width:42px; height:42px; border-radius:50%; border:0; flex:none; font-size:19px; display:grid; place-items:center; cursor:pointer; color:#fff; background:var(--panel); border:1px solid var(--line); }
   .rb.send { background:var(--blue); border-color:var(--blue); }
   .rb.rec { background:#e0405a; border-color:#e0405a; animation:pulse 1s infinite; }
+  .talk { width:100%; margin:0 0 10px; padding:14px; border-radius:18px; border:1px solid var(--line); background:linear-gradient(180deg,#1b2a66,#121a3d); color:#fff; font:600 17px inherit; font-family:inherit; display:flex; align-items:center; justify-content:center; gap:12px; cursor:pointer; }
+  .talk .ring { width:22px; height:22px; border-radius:50%; border:3px solid var(--blue2); box-shadow:0 0 10px var(--blue); }
+  .talk.rec { background:linear-gradient(180deg,#e0405a,#a8243c); border-color:#e0405a; }
+  .talk.rec .ring { border-color:#fff; animation:pulse 0.9s infinite; }
+  .talk.busy { opacity:.7; }
   .chips { display:flex; gap:8px; overflow-x:auto; padding:0 2px 8px; scrollbar-width:none; }
   .chips::-webkit-scrollbar { display:none; }
   .chip { flex:none; padding:7px 12px; border-radius:16px; background:var(--panel); border:1px solid var(--line); color:var(--blue2); font-size:14px; cursor:pointer; white-space:nowrap; }
@@ -80,6 +85,7 @@
     <div class="chip" data-say="what's going on with my PC right now?">🖥️ PC status</div>
     <div class="chip" data-say="what did you learn today?">🧠 What did you learn?</div>
   </div>
+  <button class="talk" id="talk" aria-label="Tap to talk"><span class="ring"></span><span id="talkLabel">Tap to talk to Jarvis</span></button>
   <div class="row">
     <textarea id="box" rows="1" placeholder="Message Jarvis" enterkeyhint="send" autocomplete="off"></textarea>
     <button class="rb" id="mic" aria-label="Talk">🎙️</button>
@@ -135,7 +141,7 @@
     set(k, v) { try { localStorage.setItem("kj." + k, v); } catch (e) {} },
     del(k) { try { localStorage.removeItem("kj." + k); } catch (e) {} }
   };
-  let secret = store.get("secret", ""), keys = null, upTopic = "", downTopic = "", es = null;
+  let secret = store.get("secret", ""), keys = null, upTopic = "", downTopic = "", filesTopic = "", es = null;
   let botName = store.get("name", "Jarvis"), speak = store.get("speak", "0") === "1";
   let history = []; try { history = JSON.parse(store.get("chat", "[]")); } catch (e) { history = []; }
   const seen = new Set(JSON.parse(store.get("seen", "[]")));
@@ -152,6 +158,7 @@
     keys = { aes, mac };
     upTopic = "klyne-" + hex(await sha("klyne-phone-up:" + s)).slice(0, 28);
     downTopic = "klyne-" + hex(await sha("klyne-phone-down:" + s)).slice(0, 28);
+    filesTopic = "klyne-" + hex(await sha("klyne-phone-files:" + s)).slice(0, 28);
   }
   async function seal(obj) {
     obj.ts = Date.now();
@@ -207,10 +214,15 @@
       if (m.hist) mergeHistory(m.hist);
       return;
     }
+    if (m.t === "heard") {
+      if (pendingHeard) { if (m.text) { pendingHeard.textContent = m.text; history.push({ k: "me", t: m.text, at: Date.now() }); store.set("chat", JSON.stringify(history.slice(-150))); } else pendingHeard.remove(); pendingHeard = null; }
+      return;
+    }
+    if (m.t === "audio" && m.url) { playVoice(m.url); return; }
     if (m.t === "say" && m.text) {
       stopTyping();
       add("him", m.text);
-      if (speak) say(m.text);
+      if (speak && !m.id) say(m.text);            // an older PC sends no voice: the phone reads it
     }
   }
   // the PC's recent conversation (including what he said out loud at the PC): shown so you can pick up where you left off
@@ -250,25 +262,114 @@
     text = text.trim(); if (!text || !keys) return;
     add("me", text);
     const link = (text.match(/https?:\/\/\S+/) || [""])[0];
-    let obj = { t: "msg", text };
+    let obj = { t: "msg", text, spk: speak ? "1" : "0" };
     if (link && VIDEO.test(link)) obj = { t: "learn", url: link, text: text.replace(link, "").trim() };
     typing();
     try { await send(obj); } catch (e) { stopTyping(); add("pc", "Couldn't send. Check your internet and try again.", true); }
   }
 
-  // ---------- voice: talk with the mic, hear him with the phone's voice
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
-  $("mic").onclick = () => {
-    if (!SR) { $("box").focus(); add("pc", "Tap the 🎙️ on your keyboard to talk. Voice typing works right in the message box.", true); return; }
-    if (rec) { rec.stop(); return; }
-    rec = new SR(); rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false;
-    let final = "";
-    rec.onresult = (e) => { let s = ""; for (const r of e.results) s += r[0].transcript; final = s; $("box").value = s; };
-    rec.onend = () => { $("mic").classList.remove("rec"); rec = null; if (final.trim()) { $("box").value = ""; if (!speak) toggleSpeak(true); sendText(final); } };
-    rec.onerror = () => { $("mic").classList.remove("rec"); rec = null; };
-    $("mic").classList.add("rec"); rec.start();
-  };
+  // ---------- voice: tap the big button and talk - your PC's Jarvis hears it (his own speech engine) and answers in his own voice
+  let micStream = null, rec = null, recCtx = null, recState = "idle";
+  const player = new Audio(); player.preload = "auto"; let unlocked = false;
+  function unlockAudio() { if (unlocked) return; unlocked = true; try { player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; player.play().catch(() => {}); } catch (e) {} }
+  function talkUi(state, label) {
+    recState = state;
+    const b = $("talk"); b.classList.toggle("rec", state === "rec"); b.classList.toggle("busy", state === "busy");
+    $("talkLabel").textContent = label || (state === "rec" ? "Listening… tap to send" : state === "busy" ? "Sending…" : "Tap to talk to " + botName);
+    $("mic").classList.toggle("rec", state === "rec");
+  }
+  async function startTalk() {
+    if (!keys) return;
+    unlockAudio(); if (!speak) toggleSpeak(true);
+    try {
+      if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) { add("pc", "I need the microphone. Allow it in Settings > Safari > Microphone (or for this app), then try again.", true); return; }
+    const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", ""].find((m) => !m || (window.MediaRecorder && MediaRecorder.isTypeSupported(m)));
+    let chunks = [];
+    rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => { const blob = new Blob(chunks, { type: rec.mimeType || "audio/mp4" }); rec = null; sendVoice(blob); };
+    rec.start(250); talkUi("rec");
+    try { navigator.vibrate && navigator.vibrate(15); } catch (e) {}
+    // stops by itself after you stop talking (like Jarvis on the PC)
+    try {
+      recCtx = recCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (recCtx.state === "suspended") await recCtx.resume();
+      const src = recCtx.createMediaStreamSource(micStream), an = recCtx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+      const buf = new Float32Array(an.fftSize); const t0 = performance.now(); let spoke = false, quietSince = 0, noise = 0.01;
+      const tick = () => {
+        if (!rec || rec.state !== "recording") { try { src.disconnect(); } catch (e) {} return; }
+        an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const rms = Math.sqrt(sum / buf.length);
+        const now = performance.now();
+        if (now - t0 < 300) noise = Math.max(noise, rms);
+        const loud = rms > Math.max(0.02, noise * 2.5);
+        if (loud) { spoke = true; quietSince = 0; } else if (spoke && !quietSince) quietSince = now;
+        if ((spoke && quietSince && now - quietSince > 1300) || now - t0 > 30000 || (!spoke && now - t0 > 8000)) { stopTalk(!spoke); return; }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } catch (e) {}
+  }
+  let cancelNext = false;
+  function stopTalk(cancel) { cancelNext = !!cancel; if (rec && rec.state === "recording") rec.stop(); }
+  // recording -> 16 kHz mono WAV (what the PC's speech engine reads) -> encrypted -> the relay -> your PC
+  async function sendVoice(blob) {
+    if (cancelNext) { cancelNext = false; talkUi("idle"); return; }
+    talkUi("busy");
+    try {
+      const ab = await blob.arrayBuffer();
+      const ctx = recCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const audio = await new Promise((res, rej) => ctx.decodeAudioData(ab.slice(0), res, rej));
+      const len = Math.max(1, Math.ceil(audio.duration * 16000));
+      const off = new OfflineAudioContext(1, len, 16000); const s2 = off.createBufferSource(); s2.buffer = audio; s2.connect(off.destination); s2.start();
+      const pcm = (await off.startRendering()).getChannelData(0);
+      const wav = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+      const w = (o, str) => { for (let i = 0; i < str.length; i++) wav.setUint8(o + i, str.charCodeAt(i)); };
+      w(0, "RIFF"); wav.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVEfmt "); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+      wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); w(36, "data"); wav.setUint32(40, pcm.length * 2, true);
+      for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); wav.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+      const url = await uploadFile(new Uint8Array(wav.buffer));
+      pendingHeard = bubble("me", "🎙️ …"); scroll();
+      typing();
+      await send({ t: "voice", url, spk: "1" });
+    } catch (e) { add("pc", "Couldn't send your voice (" + (e && e.message ? e.message : "error") + "). Try again.", true); stopTyping(); }
+    talkUi("idle");
+  }
+  let pendingHeard = null;
+  async function sealBytes(data) {
+    const iv = crypto.getRandomValues(new Uint8Array(16));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-CBC", iv }, keys.aes, data));
+    const d = new Uint8Array(16 + ct.length); d.set(iv); d.set(ct, 16);
+    const sig = new Uint8Array(await crypto.subtle.sign("HMAC", keys.mac, d));
+    const all = new Uint8Array(d.length + 32); all.set(d); all.set(sig, d.length); return all;
+  }
+  async function openBytes(all) {
+    if (all.length < 64) return null;
+    const data = all.subarray(0, all.length - 32), sig = all.subarray(all.length - 32);
+    if (!(await crypto.subtle.verify("HMAC", keys.mac, sig, data))) return null;
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: data.subarray(0, 16) }, keys.aes, data.subarray(16)));
+  }
+  async function uploadFile(bytes) {
+    const r = await fetch(RELAY + filesTopic, { method: "PUT", body: await sealBytes(bytes), headers: { Filename: "v.bin" } });
+    const j = await r.json(); if (!j.attachment || !j.attachment.url) throw new Error("upload " + r.status); return j.attachment.url;
+  }
+  // his voice: plays as soon as it arrives (one at a time)
+  const voiceQueue = []; let playing = false;
+  async function playVoice(url) {
+    if (!speak || !url.startsWith(RELAY + "file/")) return;
+    try {
+      const b = await openBytes(new Uint8Array(await (await fetch(url)).arrayBuffer())); if (!b) return;
+      voiceQueue.push(URL.createObjectURL(new Blob([b], { type: "audio/wav" }))); if (!playing) nextVoice();
+    } catch (e) {}
+  }
+  function nextVoice() {
+    const u = voiceQueue.shift(); if (!u) { playing = false; return; }
+    playing = true; try { speechSynthesis.cancel(); } catch (e) {}
+    player.onended = player.onerror = () => { URL.revokeObjectURL(u); nextVoice(); };
+    player.src = u; player.play().catch(() => { playing = false; });
+  }
+  $("talk").onclick = () => { if (recState === "rec") stopTalk(false); else if (recState === "idle") startTalk(); };
+  $("mic").onclick = $("talk").onclick;
   function say(t) {
     try {
       speechSynthesis.cancel();
@@ -285,7 +386,12 @@
   const grow = () => { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 120) + "px"; };
   box.addEventListener("input", grow);
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); const t = box.value; box.value = ""; grow(); sendText(t); } });
-  $("send").onclick = () => { const t = box.value; box.value = ""; grow(); sendText(t); box.focus(); };
+  // iPhone: keep the keyboard up and the box focused when the send button is tapped (no jump, no lost tap)
+  $("send").addEventListener("pointerdown", (e) => e.preventDefault());
+  $("send").addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+  const sendBox = () => { const t = box.value; if (!t.trim()) return; box.value = ""; grow(); sendText(t); };
+  $("send").addEventListener("touchend", (e) => { e.preventDefault(); sendBox(); });
+  $("send").onclick = sendBox;
   document.querySelectorAll(".chip[data-say]").forEach((c) => (c.onclick = () => sendText(c.dataset.say)));
 
   // ---------- teach a video
@@ -343,7 +449,7 @@
   const hp = (location.hash.match(/[#&]p=([A-Za-z0-9-]{16,19})/) || [])[1];
   // the code stays in the address (#, never sent to a server): an iPhone home-screen app has its own storage, so the saved
   // link has to carry the code for it to stay connected
-  const keepCode = (c) => { try { history.replaceState(null, "", location.pathname + location.search + "#p=" + c); } catch (e) {} };
+  const keepCode = (c) => { try { window.history.replaceState(null, "", location.pathname + location.search + "#p=" + c); } catch (e) {} };
   if (hp && normCode(hp) !== secret) { $("pair").classList.add("show"); $("code").value = normCode(hp).replace(/(.{4})(?=.)/g, "$1-"); status("wait"); $("pairBtn").click(); }
   else if (!secret) { $("pair").classList.add("show"); status("wait"); }
   else { keepCode(secret); setup(secret).then(() => { listen(); status("wait"); send({ t: "sync" }).catch(() => status("off")); }); }
