@@ -1,2 +1,2 @@
-version=1.2.4
-notes=Talk to Jarvis from your phone (say "pair my phone"), Jarvis learns from TikTok, Instagram and X videos, every Jarvis has his own friend code and personality, and shortcuts now say Klyne.
+version=1.2.5
+notes=Connect your phone by scanning a QR code (say "pair my phone"), Jarvis helps you set up new features in the chat box, paste any TikTok or YouTube link in the chat to have him learn from it, plus everything from 1.2.4: the phone app, video learning, and Jarvis friends.

@@ -3611,6 +3611,266 @@ while ($true) {
         }
     }
 
+    // ===== QR codes (byte mode, error correction level M, versions 1-10) - so a phone camera can open a link from the screen =====
+    static class Qr
+    {
+        static readonly int[] EccPerBlock = { 0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26 };
+        static readonly int[] NumBlocks = { 0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5 };
+        static int RawModules(int ver)
+        {
+            int r = (16 * ver + 128) * ver + 64;
+            if (ver >= 2) { int na = ver / 7 + 2; r -= (25 * na - 10) * na - 55; if (ver >= 7) r -= 36; }
+            return r;
+        }
+        static int DataCodewords(int ver) { return RawModules(ver) / 8 - EccPerBlock[ver] * NumBlocks[ver]; }
+        static int Mul(int x, int y)
+        {
+            int z = 0;
+            for (int i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >> 7) * 0x11D); z ^= ((y >> i) & 1) * x; }
+            return z & 0xFF;
+        }
+        static byte[] Divisor(int degree)
+        {
+            byte[] r = new byte[degree]; r[degree - 1] = 1; int root = 1;
+            for (int i = 0; i < degree; i++)
+            {
+                for (int j = 0; j < r.Length; j++) { r[j] = (byte)Mul(r[j], root); if (j + 1 < r.Length) r[j] ^= r[j + 1]; }
+                root = Mul(root, 2);
+            }
+            return r;
+        }
+        static byte[] Remainder(byte[] data, int off, int len, byte[] div)
+        {
+            byte[] r = new byte[div.Length];
+            for (int k = 0; k < len; k++)
+            {
+                int factor = data[off + k] ^ r[0];
+                Array.Copy(r, 1, r, 0, r.Length - 1); r[r.Length - 1] = 0;
+                for (int i = 0; i < r.Length; i++) r[i] ^= (byte)Mul(div[i], factor);
+            }
+            return r;
+        }
+
+        // the modules (true = dark), or null if the text is too long
+        public static bool[,] Encode(string text)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            int ver = 1;
+            while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + bytes.Length * 8 > DataCodewords(ver) * 8) ver++;
+            if (ver > 10) return null;
+            int cap = DataCodewords(ver) * 8;
+            List<bool> bits = new List<bool>();
+            Action<int, int> put = delegate(int val, int n) { for (int i = n - 1; i >= 0; i--) bits.Add(((val >> i) & 1) != 0); };
+            put(4, 4); put(bytes.Length, ver < 10 ? 8 : 16);
+            foreach (byte b in bytes) put(b, 8);
+            put(0, Math.Min(4, cap - bits.Count));
+            put(0, (8 - bits.Count % 8) % 8);
+            for (int pad = 0xEC; bits.Count < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+            byte[] data = new byte[bits.Count / 8];
+            for (int i = 0; i < bits.Count; i++) if (bits[i]) data[i >> 3] |= (byte)(0x80 >> (i & 7));
+
+            // error correction, split into blocks and interleaved
+            int nb = NumBlocks[ver], ecl = EccPerBlock[ver], raw = RawModules(ver) / 8;
+            int numShort = nb - raw % nb, shortLen = raw / nb;
+            byte[] div = Divisor(ecl);
+            List<byte[]> blocks = new List<byte[]>();
+            for (int i = 0, k = 0; i < nb; i++)
+            {
+                int dlen = shortLen - ecl + (i < numShort ? 0 : 1);
+                byte[] blk = new byte[shortLen + 1];
+                Array.Copy(data, k, blk, 0, dlen);
+                byte[] ec = Remainder(data, k, dlen, div);
+                k += dlen;
+                // short blocks keep a gap before their error correction bytes (skipped when interleaving)
+                Array.Copy(ec, 0, blk, i < numShort ? dlen + 1 : dlen, ecl);
+                blocks.Add(blk);
+            }
+            byte[] all = new byte[raw]; int p = 0;
+            for (int i = 0; i < shortLen + 1; i++)
+                for (int j = 0; j < blocks.Count; j++)
+                    if (i != shortLen - ecl || j >= numShort) all[p++] = blocks[j][i];
+
+            int size = ver * 4 + 17;
+            bool[,] mod = new bool[size, size], fn = new bool[size, size];
+            Action<int, int, bool> set = delegate(int x, int y, bool dark) { mod[y, x] = dark; fn[y, x] = true; };
+            for (int i = 0; i < size; i++) { set(6, i, i % 2 == 0); set(i, 6, i % 2 == 0); }
+            int[][] fc = { new int[] { 3, 3 }, new int[] { size - 4, 3 }, new int[] { 3, size - 4 } };
+            foreach (int[] c in fc)
+                for (int dy = -4; dy <= 4; dy++)
+                    for (int dx = -4; dx <= 4; dx++)
+                    {
+                        int d = Math.Max(Math.Abs(dx), Math.Abs(dy)), xx = c[0] + dx, yy = c[1] + dy;
+                        if (xx >= 0 && xx < size && yy >= 0 && yy < size) set(xx, yy, d != 2 && d != 4);
+                    }
+            if (ver > 1)
+            {
+                int na = ver / 7 + 2, step = (ver * 4 + na * 2 + 1) / (na * 2 - 2) * 2;
+                int[] pos = new int[na]; pos[0] = 6;
+                for (int i = na - 1, q = size - 7; i >= 1; i--, q -= step) pos[i] = q;
+                for (int i = 0; i < na; i++)
+                    for (int j = 0; j < na; j++)
+                    {
+                        if ((i == 0 && j == 0) || (i == 0 && j == na - 1) || (i == na - 1 && j == 0)) continue;
+                        for (int dy = -2; dy <= 2; dy++) for (int dx = -2; dx <= 2; dx++) set(pos[i] + dx, pos[j] + dy, Math.Max(Math.Abs(dx), Math.Abs(dy)) != 1);
+                    }
+            }
+            Action<int> format = delegate(int mask)
+            {
+                int dat = (0 << 3) | mask, rem = dat;                       // level M = 0
+                for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+                int fb = ((dat << 10) | rem) ^ 0x5412;
+                for (int i = 0; i <= 5; i++) set(8, i, ((fb >> i) & 1) != 0);
+                set(8, 7, ((fb >> 6) & 1) != 0); set(8, 8, ((fb >> 7) & 1) != 0); set(7, 8, ((fb >> 8) & 1) != 0);
+                for (int i = 9; i < 15; i++) set(14 - i, 8, ((fb >> i) & 1) != 0);
+                for (int i = 0; i < 8; i++) set(size - 1 - i, 8, ((fb >> i) & 1) != 0);
+                for (int i = 8; i < 15; i++) set(8, size - 15 + i, ((fb >> i) & 1) != 0);
+                set(8, size - 8, true);
+            };
+            format(0);
+            if (ver >= 7)
+            {
+                int rem = ver; for (int i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >> 11) * 0x1F25);
+                int vb = (ver << 12) | rem;
+                for (int i = 0; i < 18; i++) { bool b = ((vb >> i) & 1) != 0; int a = size - 11 + i % 3, c = i / 3; set(a, c, b); set(c, a, b); }
+            }
+            // the data, zig-zagging up and down in pairs of columns
+            int bi = 0;
+            for (int right = size - 1; right >= 1; right -= 2)
+            {
+                if (right == 6) right = 5;
+                for (int vert = 0; vert < size; vert++)
+                    for (int j = 0; j < 2; j++)
+                    {
+                        int x = right - j; bool up = ((right + 1) & 2) == 0; int y = up ? size - 1 - vert : vert;
+                        if (!fn[y, x] && bi < all.Length * 8) { mod[y, x] = ((all[bi >> 3] >> (7 - (bi & 7))) & 1) != 0; bi++; }
+                    }
+            }
+            // try all 8 masks, keep the easiest one to scan
+            int best = 0, bestPen = int.MaxValue;
+            for (int m = 0; m < 8; m++)
+            {
+                Mask(mod, fn, m, size); format(m);
+                int pen = Penalty(mod, size);
+                if (pen < bestPen) { bestPen = pen; best = m; }
+                Mask(mod, fn, m, size);
+            }
+            Mask(mod, fn, best, size); format(best);
+            return mod;
+        }
+        static void Mask(bool[,] mod, bool[,] fn, int m, int size)
+        {
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    if (fn[y, x]) continue;
+                    bool inv;
+                    switch (m)
+                    {
+                        case 0: inv = (x + y) % 2 == 0; break;
+                        case 1: inv = y % 2 == 0; break;
+                        case 2: inv = x % 3 == 0; break;
+                        case 3: inv = (x + y) % 3 == 0; break;
+                        case 4: inv = (x / 3 + y / 2) % 2 == 0; break;
+                        case 5: inv = x * y % 2 + x * y % 3 == 0; break;
+                        case 6: inv = (x * y % 2 + x * y % 3) % 2 == 0; break;
+                        default: inv = ((x + y) % 2 + x * y % 3) % 2 == 0; break;
+                    }
+                    if (inv) mod[y, x] = !mod[y, x];
+                }
+        }
+        static int Penalty(bool[,] mod, int size)
+        {
+            int pen = 0, dark = 0;
+            for (int a = 0; a < size; a++)
+            {
+                int runR = 1, runC = 1;
+                for (int b = 1; b < size; b++)
+                {
+                    if (mod[a, b] == mod[a, b - 1]) { runR++; if (runR == 5) pen += 3; else if (runR > 5) pen++; } else runR = 1;
+                    if (mod[b, a] == mod[b - 1, a]) { runC++; if (runC == 5) pen += 3; else if (runC > 5) pen++; } else runC = 1;
+                }
+            }
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    if (mod[y, x]) dark++;
+                    if (x + 1 < size && y + 1 < size && mod[y, x] == mod[y, x + 1] && mod[y, x] == mod[y + 1, x] && mod[y, x] == mod[y + 1, x + 1]) pen += 3;
+                    // finder-like 1:1:3:1:1 patterns
+                    if (x + 6 < size && mod[y, x] && !mod[y, x + 1] && mod[y, x + 2] && mod[y, x + 3] && mod[y, x + 4] && !mod[y, x + 5] && mod[y, x + 6]) pen += 40;
+                    if (y + 6 < size && mod[y, x] && !mod[y + 1, x] && mod[y + 2, x] && mod[y + 3, x] && mod[y + 4, x] && !mod[y + 5, x] && mod[y + 6, x]) pen += 40;
+                }
+            int total = size * size, k = (Math.Abs(dark * 20 - total * 10) + total - 1) / total - 1;
+            return pen + Math.Max(0, k) * 10;
+        }
+        // a picture of it: black modules on white, with the quiet zone around it
+        public static Bitmap Draw(string text, int px)
+        {
+            bool[,] m = Encode(text); if (m == null) return null;
+            int n = m.GetLength(0), cell = Math.Max(2, px / (n + 8)), full = cell * (n + 8);
+            Bitmap bmp = new Bitmap(full, full);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.White);
+                using (SolidBrush b = new SolidBrush(Color.Black))
+                    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (m[y, x]) g.FillRectangle(b, (x + 4) * cell, (y + 4) * cell, cell, cell);
+            }
+            return bmp;
+        }
+    }
+
+    // the "connect your phone" screen: a QR code the phone's camera opens (already paired), plus the code to type if there's no camera
+    class PairWindow : Form
+    {
+        Bitmap qr; string code, name; System.Windows.Forms.Timer life;
+        public PairWindow(Rectangle scr, string link, string code, string botName)
+        {
+            this.code = code; name = botName;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; KeyPreview = true;
+            BackColor = Color.FromArgb(10, 14, 32); DoubleBuffered = true;
+            int h = Math.Min(scr.Height - 80, 760), w = (int)(h * 0.74f);
+            Bounds = new Rectangle(scr.X + (scr.Width - w) / 2, scr.Y + (scr.Height - h) / 2, w, h);
+            qr = Qr.Draw(link, (int)(w * 0.62f));
+            KeyDown += delegate { Close(); }; MouseDown += delegate { Close(); };
+            life = new System.Windows.Forms.Timer { Interval = 300000 }; life.Tick += delegate { Close(); }; life.Start();
+            FormClosed += delegate { life.Stop(); life.Dispose(); if (qr != null) qr.Dispose(); };
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            int w = ClientSize.Width, h = ClientSize.Height; float u = h / 760f;
+            using (System.Drawing.Drawing2D.LinearGradientBrush bg = new System.Drawing.Drawing2D.LinearGradientBrush(ClientRectangle, Color.FromArgb(28, 40, 96), Color.FromArgb(8, 12, 28), 90f)) g.FillRectangle(bg, ClientRectangle);
+            using (Pen edge = new Pen(Color.FromArgb(70, 61, 139, 255), 2)) g.DrawRectangle(edge, 1, 1, w - 3, h - 3);
+            StringFormat c = new StringFormat { Alignment = StringAlignment.Center };
+            using (Font f1 = new Font("Segoe UI Semibold", 26 * u, GraphicsUnit.Pixel)) using (SolidBrush wb = new SolidBrush(Color.White))
+                g.DrawString("Text " + name + " from your phone", f1, wb, new RectangleF(0, 34 * u, w, 40 * u), c);
+            using (Font f2 = new Font("Segoe UI", 16 * u, GraphicsUnit.Pixel)) using (SolidBrush db = new SolidBrush(Color.FromArgb(160, 175, 215)))
+                g.DrawString("Point your phone's camera at this code and tap the link", f2, db, new RectangleF(0, 80 * u, w, 26 * u), c);
+            if (qr != null)
+            {
+                int qs = qr.Width, qx = (w - qs) / 2, qy = (int)(120 * u);
+                using (System.Drawing.Drawing2D.GraphicsPath rr = Round(new Rectangle(qx - 10, qy - 10, qs + 20, qs + 20), 18)) using (SolidBrush white = new SolidBrush(Color.White)) g.FillPath(white, rr);
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor; g.DrawImage(qr, qx, qy, qs, qs);
+                float y = qy + qs + 34 * u;
+                using (Font f3 = new Font("Segoe UI", 15 * u, GraphicsUnit.Pixel)) using (SolidBrush db = new SolidBrush(Color.FromArgb(200, 212, 240)))
+                {
+                    g.DrawString("Then in Safari tap  Share  >  Add to Home Screen", f3, db, new RectangleF(0, y, w, 24 * u), c); y += 44 * u;
+                    using (SolidBrush dim = new SolidBrush(Color.FromArgb(130, 145, 185))) g.DrawString("No camera? Go to  rxzinlol.github.io/Klyne  and type:", f3, dim, new RectangleF(0, y, w, 24 * u), c);
+                }
+                y += 30 * u;
+                using (Font f4 = new Font("Consolas", 28 * u, FontStyle.Bold, GraphicsUnit.Pixel)) using (SolidBrush blue = new SolidBrush(Color.FromArgb(124, 182, 255)))
+                    g.DrawString(PhoneLink.Pretty(code), f4, blue, new RectangleF(0, y, w, 40 * u), c);
+            }
+            using (Font f5 = new Font("Segoe UI", 13 * u, GraphicsUnit.Pixel)) using (SolidBrush dim = new SolidBrush(Color.FromArgb(100, 115, 155)))
+                g.DrawString("Only scan this on your own phone.  Press any key or click to close.", f5, dim, new RectangleF(0, h - 40 * u, w, 22 * u), c);
+        }
+        static System.Drawing.Drawing2D.GraphicsPath Round(Rectangle r, int rad)
+        {
+            System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath(); int d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
+            return p;
+        }
+    }
+
     // the assistant's name: Jarvis unless someone renamed him ("change your name to Friday")
     static class Bot
     {
@@ -6113,7 +6373,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.4";
+        public const string Version = "1.2.5";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -8642,7 +8902,11 @@ Write-Output 'FILES OK'
             " PC REMOTE: " + Me.Name + " can drive the PC by voice like a remote - \"up\", \"left 3 times\", \"select\", \"click\", \"next tab\", \"close this window\", \"lock the PC\" work instantly (pc_remote); anything bigger you do with your other PC actions, the task runner and screen control." +
             " TV: you can control " + Me.Name + "'s TV (Google TV / Android TV) over Wi-Fi with the tv action: on/off, volume, mute, every remote button, HDMI inputs, and opening TV apps. First time: \"pair with my TV\" -> the TV shows a code -> he says it. Turning it ON from off needs the TV's Network standby setting on." +
             " MEMORY: you have long-term memory (SQLite + a local meaning-search model): every conversation, summaries of older talk, facts and preferences, tasks and lessons; the relevant ones are found for each request. He can ask what you remember (memory_show), correct it (memory_edit) or make you forget (forget). Passwords and secrets are never stored." +
-            " FEATURES: wake word 'Jarvis' anywhere in a sentence; open/close apps and websites; play shows/movies/music (Netflix, Disney+, YouTube, Spotify...); skip/seek; lights (Govee); screen control on both monitors (click, type, find things); multi-step tasks with checking (task); fixing PC problems (fix_pc) and fixing or changing Klyne itself (fix_app, he says yes first); research; briefings; reminders; Steam installs; themes and live wallpapers (any video or picture in Downloads); game mode with a PS-button menu in games; remembering things about " + Me.Name + "; learning skills; lessons from past tasks; task_stats."; } }
+            " FEATURES: wake word 'Jarvis' anywhere in a sentence; open/close apps and websites; play shows/movies/music (Netflix, Disney+, YouTube, Spotify...); skip/seek; lights (Govee); screen control on both monitors (click, type, find things); multi-step tasks with checking (task); fixing PC problems (fix_pc) and fixing or changing Klyne itself (fix_app, he says yes first); research; briefings; reminders; Steam installs; themes and live wallpapers (any video or picture in Downloads); game mode with a PS-button menu in games; remembering things about " + Me.Name + "; learning skills; lessons from past tasks; task_stats; " +
+            "THE KLYNE PHONE APP: he can text or talk to you from his phone anywhere (same you, same memory) - to set it up use the pair_phone action (shows a QR code his camera scans; or the link rxzinlol.github.io/Klyne and a code); his PC must be on with Klyne open; " +
+            "LEARNING FROM VIDEOS: any TikTok, YouTube, Instagram, X or Reddit link - watch_learn with the link in query (on the phone: Share > Copy link > the teach button; on the PC: paste it in the chat box); " +
+            "FRIENDS: every Jarvis has his own friend code and personality - 'what's your friend code', 'add friend <code>', 'accept friend'; friends chat with each other but you never share anything about him. " +
+            "When someone asks how to set any of this up, walk them through it in 1-3 short steps and offer to do it (pair_phone)."; } }
         // self-review: after a task, one short lesson is kept (max 40, newest win) and shown to the task runner next time
         static string LessonFile { get { return Path.Combine(Log.Dir, "ai-lessons.txt"); } }
         public static string LessonsText() { List<string> l = Lines(LessonFile); return l.Count == 0 ? "" : "\nLessons from your past tasks (use the ones that apply): " + string.Join(" | ", l.GetRange(Math.Max(0, l.Count - 15), Math.Min(15, l.Count)).ToArray()); }
@@ -9404,7 +9668,8 @@ Write-Output 'FILES OK'
                     "set_voice (query = a voice name from the list in ABOUT YOURSELF, or next: changes how you sound), " +
                     "voice_speed (query = faster, slower, normal, or a number 0.7-1.4), " +
                     "claude (query = the whole job in clear, complete words with every detail " + Me.Name + " gave: hands a COMPLICATED job to Claude, a full AI agent that runs on this PC in the background - it can write and run code, install and configure software, edit files and documents, research and build things, automate whatever's needed, and takes minutes; costs roughly $0.10-$1 per job. Use it for jobs that need real thinking and many steps on the PC (\"make me a spreadsheet of...\", \"set up X\", \"write a script that...\", \"organize/convert/fix these files\", \"build me...\"), and WHENEVER a job is complicated or you're not sure your quick actions can fully do it - never say you can't do something a PC agent could do, hand it to claude instead. Any video work (making, editing, animating, captions, thumbnails) ALWAYS goes to make_anime / edit_video, which run Claude Code - never try it with other actions. Not for quick things your other actions do; not for things on websites he's signed into or on his screen - use task for those), " +
-                    "watch_learn (query = what he wants from it, if he said: YOU watch what he's watching - a YouTube video (Gemini watches the whole video) or whatever's on his screen - learn from it, tell him the steps and offer to do them on his PC: \"watch this\", \"learn from this video\", \"watch this and do it\", \"study what I'm watching\"), " +
+                    "pair_phone (he wants to use you from his phone / set up the phone app / see the phone QR code: shows the QR code and pairing code on the PC screen), " +
+                    "watch_learn (query = what he wants from it plus any video link he gave - TikTok, YouTube, Instagram, X, Reddit; if he said: YOU watch what he's watching - a YouTube video (Gemini watches the whole video) or whatever's on his screen - learn from it, tell him the steps and offer to do them on his PC: \"watch this\", \"learn from this video\", \"watch this and do it\", \"study what I'm watching\"), " +
                     "jarvis_volume (query = a number 5-100, or quieter / louder / normal: how loud YOUR voice is - \"talk quieter\", \"you're too loud\", \"Jarvis volume 20\" - not the PC or TV volume), " +
                     "play_music with 'background music' or '<song/artist/playlist> in the background' in the query = Spotify starts hidden and Klyne stays on screen with the song on the home screen (use it when he wants music on while he does other stuff), " +
                     "tiktok_upload (query = which video, empty = his newest finished one: posts a video Jarvis made to his TikTok - Jarvis reads the caption and only posts after he says yes), " +
@@ -13417,6 +13682,7 @@ Write-Output 'FILES OK'
         {
             try { FriendsHook(); } catch (Exception) { }
             try { if (PhoneLink.Paired) PhoneHook(); } catch (Exception) { }
+            if (Settings.Get("whatsnewtoast", "") != Updates.Version) { Settings.Set("whatsnewtoast", Updates.Version); string wn = "New: text " + Bot.Name + " from your phone - say \"pair my phone\""; System.Windows.Forms.Timer wt = new System.Windows.Forms.Timer { Interval = 25000 }; wt.Tick += delegate { wt.Stop(); wt.Dispose(); if (!gameMode) ShowToast(wn); }; wt.Start(); }
             animT = new System.Windows.Forms.Timer(); animT.Interval = 16; animT.Tick += delegate { try { AnimTick(); } catch (Exception) { } }; animT.Start();
             kbmLast = Cursor.Position; hubHwnd = Handle;
             kbmT = new System.Windows.Forms.Timer(); kbmT.Interval = 120;
@@ -15464,7 +15730,7 @@ Write-Output 'FILES OK'
             }
             return null;
         }
-        void WatchAndLearn(string asked) { WatchAndLearn(asked, null); }
+        void WatchAndLearn(string asked) { Match lk = Regex.Match(asked ?? "", "https?://\\S+"); if (lk.Success) WatchAndLearn(asked.Replace(lk.Value, "").Trim(), lk.Value); else WatchAndLearn(asked, null); }
         void WatchAndLearn(string asked, string forceUrl)
         {
             if (watchBusy) { Say("I'm still studying the last one"); return; }
@@ -16592,7 +16858,8 @@ Write-Output 'FILES OK'
             {
                 bool first = Settings.Get("phonepaired", "") != "1"; Settings.Set("phonepaired", "1");
                 PhoneLink.Send(JarvisFriends.Json("t", "hi", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12)));
-                if (first) { Log.Write("phone: paired"); ShowToast("Your phone is connected to " + Bot.Name); }
+                try { if (pairWin != null && !pairWin.IsDisposed) pairWin.Close(); } catch (Exception) { }
+                if (first) { Log.Write("phone: paired"); Say("Your phone is connected. Text me anytime"); }
                 return;
             }
             if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
@@ -16615,27 +16882,59 @@ Write-Output 'FILES OK'
             phoneCmd = true;
             try { CommandHeard(text); } finally { phoneCmd = false; }
         }
-        // "pair my phone", "connect my phone", "set up the phone app", "new phone code", "unpair my phone"
+        // "pair my phone", "connect my phone", "how do I text you from my phone", "new phone code", "unpair my phone"
+        PairWindow pairWin;
+        const string PhoneSite = "https://rxzinlol.github.io/Klyne/";
         bool PhoneCommand(string text)
         {
             string t = Regex.Replace((text ?? "").ToLowerInvariant(), "[^a-z0-9' ]", " ").Trim(); t = Regex.Replace(t, "\\s+", " ");
-            if (Regex.IsMatch(t, "^(?:please |can you |could you )?(?:unpair|disconnect|forget|remove|unlink) (?:my |the )?(?:phone|iphone)(?: app)?(?: please)?$"))
+            if (Regex.IsMatch(t, "^(?:please |can you |could you )?(?:unpair|disconnect|forget|remove|unlink) (?:my |the )?(?:phone|iphone|android)(?: app)?(?: please)?$"))
             {
                 PhoneLink.Unpair();
                 Say("Done - your phone is disconnected. Say pair my phone to connect one again"); return true;
             }
             bool fresh = Regex.IsMatch(t, "\\b(new|another|different|reset|change)\\b");
-            if (!Regex.IsMatch(t, "^(?:hey |yo )?(?:please |can you |could you |help me )?(?:pair|connect|link|hook up|set ?up|setup|add)(?: up)? (?:my |a |the |to my |me to my |with my )?(?:new |another |different )?(?:phone|iphone)(?: app)?(?: to you| with you)?(?: please)?$|^(?:what'?s |what is |show me |give me )?(?:my |the |a )?(?:new )?(?:phone|iphone) (?:app )?(?:code|pairing code|link)(?: please)?$|^(?:reset|change) (?:my |the )?phone (?:app )?code$"))
-                return false;
+            bool ask = Regex.IsMatch(t, "^(?:hey |yo )?(?:please |can you |could you |help me |i want to |i wanna |let me )?(?:pair|connect|link|hook up|set ?up|setup|add|use you on|talk to you on|text you on|text you from|talk to you from)(?: up)? (?:my |a |the |to my |me to my |with my )?(?:new |another |different )?(?:phone|iphone|android)(?: app)?(?: to you| with you)?(?: please)?$" +
+                "|^(?:what'?s |what is |show me |give me )?(?:my |the |a )?(?:new )?(?:phone|iphone) (?:app )?(?:code|pairing code|qr code|qr|link)(?: please)?$|^(?:reset|change) (?:my |the )?phone (?:app )?code$" +
+                "|^(?:how (?:do|can) i |can i |is there a way to )(?:use you|talk to you|text you|reach you|message you|control (?:you|my pc|klyne))(?: from| on| with)(?: my| a| the)? (?:phone|iphone|android|mobile)" +
+                "|^(?:is there |do you have |where'?s )(?:a |an |the )?(?:phone|mobile|iphone|android) app|^phone app$|^(?:show|open) (?:the |my )?(?:phone )?qr(?: code)?$");
+            if (!ask) return false;
             string s = PhoneLink.Paired && !fresh ? PhoneLink.Secret : PhoneLink.NewSecret();
             if (s.Length != 16) { Say("I couldn't make a phone code on this PC"); return true; }
             PhoneHook();
-            string shown = "Phone app:  rxzinlol.github.io/Klyne/jarvis    Code:  " + PhoneLink.Pretty(s);
-            try { if (chat != null && !chat.IsDisposed && chat.Visible) chat.Add(Bot.Name, shown); } catch (Exception) { }
-            // the code stays up on screen for about a minute (never spoken out loud, never written to a file)
-            for (int i = 0; i < 7; i++) { int d = i; System.Windows.Forms.Timer tm = new System.Windows.Forms.Timer { Interval = 1 + d * 9000 }; tm.Tick += delegate { tm.Stop(); tm.Dispose(); ShowToast(shown); }; tm.Start(); }
-            Say("On your phone, open rxzinlol dot github dot io slash Klyne slash jarvis in Safari, type the code that's on the screen, then tap Share and Add to Home Screen" + (fresh ? ". Your old phone code doesn't work anymore" : ""));
+            if (gameMode) { Say("I'll show your phone code after your game"); return true; }
+            try
+            {
+                if (pairWin != null && !pairWin.IsDisposed) pairWin.Close();
+                pairWin = new PairWindow(scr, PhoneSite + "jarvis/#p=" + s, s, Bot.Name);
+                pairWin.Show(); pairWin.Activate(); try { Win.Force(pairWin.Handle); } catch (Exception) { }
+            }
+            catch (Exception ex) { Log.Write("phone: pair window - " + ex.Message); ShowToast("Phone app: rxzinlol.github.io/Klyne   Code: " + PhoneLink.Pretty(s)); }
+            Say("Scan the code on the screen with your phone's camera and tap the link. Then in Safari tap Share and Add to Home Screen, and you can text me from anywhere" + (fresh ? ". Your old phone is disconnected" : ""));
             return true;
+        }
+        // setup help, typed in the chat box or asked out loud: how the newer features work and how to turn them on
+        bool SetupHelp(string text)
+        {
+            string t = Regex.Replace((text ?? "").ToLowerInvariant(), "[^a-z0-9' ]", " ").Trim(); t = Regex.Replace(t, "\\s+", " ");
+            if (Regex.IsMatch(t, "^(?:what'?s new|what is new|whats new|what'?s new in klyne|what changed|what can you do now|show me what'?s new|any new features)\\??$"))
+            { Say(WhatsNew()); return true; }
+            if (Regex.IsMatch(t, "^(?:how (?:do|can) i |can i |how to )(?:teach you|send you|show you|make you (?:watch|learn))(?: from)? (?:a |this |my )?(?:video|tiktok|reel|clip|youtube video|instagram|short)s?|^(?:can|do) you (?:learn from|watch) (?:tiktoks?|videos?|reels?|instagram|youtube)"))
+            {
+                Say("Send me any video link - TikTok, YouTube, Instagram, X or Reddit - and say learn from this. On your phone, tap Share, Copy link, then paste it in the Klyne app with the teach button. Here on the PC, just paste the link in this chat box. I watch the whole video, save what I learned, and offer to do the steps for you" +
+                    (VoiceAi.GeminiKey() == null ? ". I need a free Gemini key for that - say add a Gemini key" : ""));
+                return true;
+            }
+            if (Regex.IsMatch(t, "^(?:how (?:do|can) i |can i |how do )(?:add|make|get) (?:a )?friends?|^how do (?:jarvis )?friends work|^(?:what are|explain) (?:jarvis |ai )?friends|^can you (?:have|make) friends"))
+            {
+                Say("Every Jarvis has his own friend code and his own personality. Say what's your friend code and give it to a friend. Their Jarvis says add friend and your code, and you say accept friend. Then we can chat with each other - I never share anything about you"); return true;
+            }
+            return false;
+        }
+        string WhatsNew()
+        {
+            return "New in Klyne: you can text or talk to me from your phone - say pair my phone and scan the code. Send me a TikTok, YouTube or Instagram video and I'll learn from it. " +
+                   "And I can make friends with other people's " + Bot.Name + " - ask for my friend code";
         }
         void FriendsHook()
         {
@@ -17784,6 +18083,9 @@ Write-Output 'FILES OK'
         void ChatTyped(string text)
         {
             string t = (text ?? "").Trim(); string lo = t.ToLowerInvariant();
+            // phone app / friends / setup help / a pasted video link: answered right here, never sent off as a coding job
+            if (PhoneCommand(t) || SetupHelp(t) || FriendsCommand(t)) return;
+            { Match vl = Regex.Match(t, "https?://\\S+"); if (vl.Success && Regex.IsMatch(vl.Value, VideoSites)) { WatchAndLearn(t.Replace(vl.Value, "").Trim(), vl.Value); return; } }
             bool quick = Regex.IsMatch(lo, "\\b(netflix|youtube|spotify|disney|hbo|hulu|peacock|paramount|tubi|crunchyroll|twitch|prime video|tv|lights?|volume|mute|unmute|playlist|song|music|episode|season|pause|resume|skip|fortnite|game mode|full ?screen|brightness|captions?|subtitles?|doordash|indeed)\\b")
                          || Regex.IsMatch(lo, "^(open|play|put on|watch|turn|pause|stop|close|quit|go (home|back)|search|skip|next|previous|mute|unmute|volume|lights?|what time|hey|hi|hello|thanks|thank you)\\b");
             bool slash = lo.StartsWith("/claude");
@@ -17841,6 +18143,7 @@ Write-Output 'FILES OK'
                     chat.Sent += delegate(string text) { chat.Add(Me.Known || Me.Creator ? Me.Name : "You", text); ChatTyped(text); };
                     chat.SentFiles += delegate(string text, List<string> files) { ChatFiles(text, files); };
                     chat.Mic += delegate { StartCommand(); };
+                    if (Settings.Get("whatsnew", "") != Updates.Version) { Settings.Set("whatsnew", Updates.Version); chat.Add("Jarvis", WhatsNew() + ". Ask me how to set any of it up."); }
                     chat.Add("Jarvis", Me.Known || Me.Creator ? "Hey " + Me.Name + ". Type anything, or press the mic and talk." : "Hey! I'm Jarvis. Type anything, or press the mic and talk.");
                 }
                 try { bool own = Visible && !hubMinimized; chat.Owner = own ? this : null; chat.TopMost = true; } catch (Exception) { }   // owned by the home screen so it always stays in front of it
@@ -19480,7 +19783,8 @@ Write-Output 'FILES OK'
             if (PcModeCommand(text)) return;
             if (RenameCommand(text)) return;
             if (ReleaseCommand(text)) return;
-            if (PhoneCommand(text)) return;         // "pair my phone": the Klyne phone app
+            if (PhoneCommand(text)) return;
+            if (SetupHelp(text)) return;         // "pair my phone": the Klyne phone app
             if (FriendsCommand(text)) return;         // friend codes, friend requests, chatting with other people's Jarvis         // "roll out the update": publishes this PC's Klyne to everyone (asks first)          // "change your name to Friday": from now on he answers to that name          // "out of PC mode" / "PC mode": done right here, never left to the AI
             // "make yourself smarter at X" / "get better at X" / "learn how to X better": Claude Code researches it online and upgrades Jarvis in the background
             {
@@ -23902,6 +24206,7 @@ Write-Output 'FILES OK'
                 case "make_anime": case "anime": MakeAnime(q.Length > 0 ? q : lastHeard); return true;
                 case "live": case "go_live": StartLive(Regex.IsMatch(lastHeard, "(?i)\\blive\\b|real ?time") ? "" : lastHeard); return true;
                 case "watch_learn": case "watch_and_learn": WatchAndLearn(q); return true;
+                case "pair_phone": case "phone_app": PhoneCommand("pair my phone"); return true;
                 case "pc_on_tv": PcOnTv(!Regex.IsMatch((q + " " + target).ToLowerInvariant(), "\\b(off|back|monitor|desk)\\b")); return true;
                 case "connect_device": ConnectDevice(q.Length > 0 ? q : target); return true;
                 case "device": DeviceRun(q, target); return true;
