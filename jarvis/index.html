@@ -12,6 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Jarvis</title>
+<!-- Klyne phone app. Copyright (c) 2025-2026 Aaron (Klyne). All rights reserved. Not for reuse. -->
 <style>
   :root { --bg:#080c1c; --panel:#111833; --line:#1f2a52; --blue:#3d8bff; --blue2:#7cb6ff; --text:#e9efff; --dim:#8a97bf; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -114,7 +115,7 @@
 <div class="sheet" id="menu">
   <div class="card">
     <h2>Settings</h2>
-    <p id="menuInfo">Messages are end-to-end encrypted between this phone and your PC.</p>
+    <p id="menuInfo">Messages are end-to-end encrypted between this phone and your PC.<br><small>© 2025-2026 Klyne. All rights reserved.</small></p>
     <button class="btn" id="resync">Refresh conversation</button>
     <button class="btn" id="clearChat" style="background:var(--line)">Clear chat on this phone</button>
     <button class="btn" id="unpair" style="background:#5a2030">Disconnect this phone</button>
@@ -125,7 +126,7 @@
 <script>
 (() => {
   "use strict";
-  const RELAY = "https://ntfy.sh/";
+  const RELAY = "https://ntfy.envs.net/";
   const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const $ = (id) => document.getElementById(id);
   const te = new TextEncoder(), td = new TextDecoder();
@@ -314,7 +315,7 @@
     await setup(code); store.set("since", ""); listen();
     pairing = true; pendingSecret = code;
     try { await send({ t: "hello", dev: /iPad/.test(navigator.userAgent) ? "iPad" : /iPhone/.test(navigator.userAgent) ? "iPhone" : "phone" }); }
-    catch (e) { $("pairErr").textContent = "Couldn't reach the internet. Try again."; $("pairBtn").disabled = false; pairing = false; return; }
+    catch (e) { $("pairErr").textContent = "Couldn't reach the relay (" + (e && e.message ? e.message : "network") + "). Check your connection and try again."; $("pairBtn").disabled = false; pairing = false; return; }
     setTimeout(() => {
       $("pairBtn").disabled = false;
       if (pairing) { pairing = false; keys = null; if (es) es.close(); $("pairErr").textContent = "Your PC didn't answer. Check the code, and make sure Klyne is open on your PC."; }
