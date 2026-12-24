@@ -5788,7 +5788,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.2";
+        public const string Version = "1.2.3";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Fracture/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -10592,7 +10592,7 @@ Write-Output 'FILES OK'
             else if (kind == "ps5")
             {
                 // the DualSense drawing (traced from a real front view)
-                d["LT"] = new float[] { 190, 14, 28 }; d["RT"] = new float[] { 810, 14, 28 }; d["LB"] = new float[] { 150, 40, 24 }; d["RB"] = new float[] { 850, 40, 24 };
+                d["LT"] = new float[] { 200, 18, 24 }; d["RT"] = new float[] { 800, 18, 24 }; d["LB"] = new float[] { 140, 50, 20 }; d["RB"] = new float[] { 860, 50, 20 };
                 d["BACK"] = new float[] { 264, 77, 16 }; d["START"] = new float[] { 736, 77, 16 }; d["PS"] = new float[] { 500, 326, 18 };
                 d["VOICE"] = new float[] { 500, 120, 90 }; d["MIC"] = new float[] { 500, 377, 14 };
                 d["L3"] = new float[] { 340, 321, 56 }; d["R3"] = new float[] { 660, 321, 56 };
@@ -10614,7 +10614,7 @@ Write-Output 'FILES OK'
         {
             float t = (Environment.TickCount - t0) / 1000f;
             float intro = Math.Min(1f, t / 0.45f); float ease = 1f - (float)Math.Pow(1 - intro, 3);     // slides + fades in when it opens
-            float pw = W * 0.40f, ph = pw * 0.64f, px = (W - pw) / 2f, py = H * 0.15f + (1 - ease) * H * 0.04f + (float)Math.Sin(t * 1.3) * H * 0.004f;
+            float pw = W * (kind == "kbm" ? 0.40f : 0.345f), ph = pw * 0.64f, px = (W - pw) / 2f, py = H * 0.15f + (W * 0.40f - pw) * 0.64f * 0.45f + (1 - ease) * H * 0.04f + (float)Math.Sin(t * 1.3) * H * 0.004f;
             float sc = pw / 1000f;
             // floor shadow + the drawing
             using (GraphicsPath fs = new GraphicsPath()) { fs.AddEllipse(px + pw * 0.12f, py + ph * 0.93f, pw * 0.76f, ph * 0.12f); using (PathGradientBrush pg = new PathGradientBrush(fs)) { pg.CenterColor = Color.FromArgb((int)(110 * ease), 0, 0, 0); pg.SurroundColors = new Color[] { Color.FromArgb(0, 0, 0, 0) }; g.FillPath(pg, fs); } }
@@ -25166,6 +25166,29 @@ Write-Output 'FILES OK'
             Environment.Exit(0);
         }
 
+        // listed in Settings > Apps > Installed apps: removing Klyne there runs "Uninstall Klyne.bat", which deletes everything it saved
+        static void RegisterUninstall()
+        {
+            try
+            {
+                string bat = Path.Combine(Application.StartupPath, "Uninstall Klyne.bat");
+                if (!File.Exists(bat)) return;
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Klyne"))
+                {
+                    if (k == null) return;
+                    k.SetValue("DisplayName", "Klyne");
+                    k.SetValue("Publisher", "Klyne");
+                    k.SetValue("DisplayVersion", Updates.Version);
+                    k.SetValue("DisplayIcon", Application.ExecutablePath);
+                    k.SetValue("InstallLocation", Application.StartupPath);
+                    k.SetValue("UninstallString", "\"" + bat + "\"");
+                    k.SetValue("NoModify", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                    k.SetValue("NoRepair", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception) { }
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -25219,6 +25242,7 @@ Write-Output 'FILES OK'
                 catch (AbandonedMutexException) { }       // the old copy exited without letting go: we own it now
             }
             Updater.Cleanup();
+            RegisterUninstall();
             string upMsg;
             if (Updater.Pending() && Updater.Apply(out upMsg)) { Log.Write("updated at start: " + upMsg); RestartSelf(); return; }
             Hub.HidHideOffAtStart();

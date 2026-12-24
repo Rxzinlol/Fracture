@@ -1,2 +1,2 @@
-version=1.2.2
-notes=A slimmer, realistic PS5 controller and a modern 60% keyboard with a pro-style mouse on the controller screen, smoother animations, Settings no longer blinks, an update button at the top of Settings, "out of PC mode" works every time, and you can rename Jarvis ("change your name to Friday").
+version=1.2.3
+notes=A PS5 controller traced from the real thing, a 60% keyboard and G Pro-style mouse, and uninstalling now removes everything (Settings > Apps > Installed apps).

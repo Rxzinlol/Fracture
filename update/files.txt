@@ -10,3 +10,4 @@ TV Mode Extension/netflix-seek.js
 TV Mode Extension/yt-quality.js
 pads/pad-ps5.png
 pads/pad-kbm.png
+Uninstall Klyne.bat
