@@ -10592,12 +10592,12 @@ Write-Output 'FILES OK'
             else if (kind == "ps5")
             {
                 // the DualSense drawing (white shell, big touchpad, black core)
-                d["LT"] = new float[] { 240, 14, 30 }; d["RT"] = new float[] { 760, 14, 30 }; d["LB"] = new float[] { 210, 40, 26 }; d["RB"] = new float[] { 790, 40, 26 };
-                d["BACK"] = new float[] { 303, 74, 15 }; d["START"] = new float[] { 697, 74, 15 }; d["PS"] = new float[] { 500, 272, 18 };
+                d["LT"] = new float[] { 209, 14, 30 }; d["RT"] = new float[] { 791, 14, 30 }; d["LB"] = new float[] { 175, 40, 26 }; d["RB"] = new float[] { 825, 40, 26 };
+                d["BACK"] = new float[] { 279, 74, 15 }; d["START"] = new float[] { 721, 74, 15 }; d["PS"] = new float[] { 500, 272, 18 };
                 d["VOICE"] = new float[] { 500, 108, 80 }; d["MIC"] = new float[] { 500, 317, 14 };
-                d["L3"] = new float[] { 354, 266, 46 }; d["R3"] = new float[] { 646, 266, 46 };
-                d["U"] = new float[] { 238, 116, 19 }; d["D"] = new float[] { 238, 196, 19 }; d["L"] = new float[] { 198, 156, 19 }; d["R"] = new float[] { 278, 156, 19 };
-                d["Y"] = new float[] { 762, 111, 25 }; d["B"] = new float[] { 807, 156, 25 }; d["A"] = new float[] { 762, 201, 25 }; d["X"] = new float[] { 717, 156, 25 };
+                d["L3"] = new float[] { 336, 266, 46 }; d["R3"] = new float[] { 664, 266, 46 };
+                d["U"] = new float[] { 207, 116, 19 }; d["D"] = new float[] { 207, 196, 19 }; d["L"] = new float[] { 162, 156, 19 }; d["R"] = new float[] { 251, 156, 19 };
+                d["Y"] = new float[] { 793, 111, 25 }; d["B"] = new float[] { 844, 156, 25 }; d["A"] = new float[] { 793, 201, 25 }; d["X"] = new float[] { 743, 156, 25 };
             }
             else
             {
@@ -10631,8 +10631,8 @@ Write-Output 'FILES OK'
                 using (GraphicsPath lbp = new GraphicsPath())
                 {
                     // the light bars follow the touchpad's sides and curl in under it (same curve as the drawing)
-                    lbp.StartFigure(); lbp.AddBezier(px + 336 * sc, py + 48 * sc, px + 330 * sc, py + 100 * sc, px + 340 * sc, py + 150 * sc, px + 358 * sc, py + 182 * sc); lbp.AddBezier(px + 358 * sc, py + 182 * sc, px + 368 * sc, py + 192 * sc, px + 384 * sc, py + 194 * sc, px + 410 * sc, py + 194 * sc);
-                    lbp.StartFigure(); lbp.AddBezier(px + 664 * sc, py + 48 * sc, px + 670 * sc, py + 100 * sc, px + 660 * sc, py + 150 * sc, px + 642 * sc, py + 182 * sc); lbp.AddBezier(px + 642 * sc, py + 182 * sc, px + 632 * sc, py + 192 * sc, px + 616 * sc, py + 194 * sc, px + 590 * sc, py + 194 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 316.32 * sc, py + 48 * sc, px + 309.6 * sc, py + 100 * sc, px + 320.8 * sc, py + 150 * sc, px + 340.96 * sc, py + 182 * sc); lbp.AddBezier(px + 340.96 * sc, py + 182 * sc, px + 352.16 * sc, py + 192 * sc, px + 370.08 * sc, py + 194 * sc, px + 399.2 * sc, py + 194 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 683.68 * sc, py + 48 * sc, px + 690.4 * sc, py + 100 * sc, px + 679.2 * sc, py + 150 * sc, px + 659.04 * sc, py + 182 * sc); lbp.AddBezier(px + 659.04 * sc, py + 182 * sc, px + 647.84 * sc, py + 192 * sc, px + 629.92 * sc, py + 194 * sc, px + 600.8 * sc, py + 194 * sc);
                     using (Pen glow = new Pen(Color.FromArgb(90, a1), Math.Max(6f, 16 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(glow, lbp);
                     using (Pen lb = new Pen(Color.FromArgb(245, a1), Math.Max(2.5f, 7 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(lb, lbp);
                 }
