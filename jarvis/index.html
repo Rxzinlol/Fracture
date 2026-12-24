@@ -66,6 +66,17 @@
   .btn.ghost { background:none; color:var(--dim); margin-top:4px; }
   .err { color:#ff7a8a; min-height:20px; font-size:14px; margin-top:8px; }
   .big { width:64px; height:64px; margin:0 auto; } .big i { width:18px; height:18px; }
+  .card.wide { max-width:520px; max-height:88dvh; overflow-y:auto; text-align:left; }
+  .card.wide h2, .card.wide h3 { text-align:center; } .card h3 { margin:18px 0 6px; font-size:16px; color:var(--blue2); }
+  .hint { color:var(--dim); font-size:13px; margin:8px 0; }
+  label.f { display:block; color:var(--dim); font-size:13px; margin-top:10px; }
+  label.f input, label.f select, label.f textarea { display:block; width:100%; margin-top:4px; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:15px -apple-system,system-ui,sans-serif; text-transform:none; letter-spacing:0; text-align:left; }
+  label.tg { display:flex; gap:10px; align-items:center; margin-top:12px; font-size:15px; }
+  label.tg input { width:22px; height:22px; accent-color:var(--blue); }
+  .btn.small { padding:9px; font-size:14px; margin-top:8px; }
+  .shotcard { max-width:min(96vw,1100px); padding:12px; }
+  .shotbar { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; } .shotbar .sp { flex:1; } .shotbar span { color:var(--dim); font-size:13px; }
+  #shotImg { width:100%; border-radius:12px; background:#000; display:block; min-height:120px; }
   .steps { text-align:left; color:var(--dim); font-size:14px; margin:14px 0 0; padding-left:20px; } .steps b { color:var(--text); }
 </style>
 </head>
@@ -74,6 +85,7 @@
   <div class="orb" id="orb"><i></i></div>
   <div><h1 id="name">Jarvis</h1><small><span class="dot" id="dot"></span><span id="status">Connecting…</span></small></div>
   <div class="sp"></div>
+  <button class="ib" id="screenBtn" title="See your PC's screen" aria-label="See your PC's screen">🖥️</button>
   <button class="ib" id="voiceBtn" title="Read replies out loud" aria-label="Read replies out loud">🔈</button>
   <button class="ib" id="menuBtn" title="Settings" aria-label="Settings">⋯</button>
 </header>
@@ -119,13 +131,37 @@
 </div>
 
 <div class="sheet" id="menu">
-  <div class="card">
+  <div class="card wide">
     <h2>Settings</h2>
-    <p id="menuInfo">Messages are end-to-end encrypted between this phone and your PC.<br><small>© 2025-2026 Klyne. All rights reserved.</small></p>
-    <button class="btn" id="resync">Refresh conversation</button>
+    <p class="hint" id="menuInfo">Changes happen on your PC right away.</p>
+    <label class="f">Name<input id="sName" maxlength="20" autocomplete="off"></label>
+    <label class="f">Voice<select id="sVoice"></select></label>
+    <label class="f">Personality<select id="sPersona"><option value="jarvis">Jarvis (normal)</option><option value="doom">Doom (villain)</option></select></label>
+    <label class="f">Who he is (one per line)<textarea id="sTraits" rows="4"></textarea></label>
+    <button class="btn small" id="sTraitsSave">Save personality</button>
+    <label class="f">Brain<select id="sBrain"><option value="saver">Saver (cheapest)</option><option value="smart">Smart (balanced)</option><option value="max">Max (smartest)</option></select></label>
+    <label class="tg"><input type="checkbox" id="sVoicereply"> Talk out loud on the PC</label>
+    <label class="tg"><input type="checkbox" id="sConvo"> Keep listening after he answers (PC)</label>
+    <label class="tg"><input type="checkbox" id="sKeepawake"> Keep my PC awake while this phone is connected</label>
+    <h3>Your PC</h3>
+    <button class="btn" id="pRestart" style="background:#5a3a10">Restart PC</button>
+    <button class="btn" id="pCancel" style="background:var(--line)">Cancel restart</button>
+    <p class="hint">Turning your PC on from far away needs a device that's always on at home (like your laptop). Ask in chat and it can be set up.</p>
+    <h3>This phone</h3>
+    <button class="btn" id="resync" style="background:var(--line)">Refresh conversation</button>
     <button class="btn" id="clearChat" style="background:var(--line)">Clear chat on this phone</button>
     <button class="btn" id="unpair" style="background:#5a2030">Disconnect this phone</button>
+    <p class="hint">Messages are end-to-end encrypted between this phone and your PC.<br>© 2025-2026 Klyne. All rights reserved.</p>
     <button class="btn ghost" id="menuClose">Close</button>
+  </div>
+</div>
+
+<div class="sheet" id="screen">
+  <div class="card wide shotcard">
+    <div class="shotbar"><b>Your PC</b><span id="shotInfo"></span><span class="sp"></span>
+      <button class="chip" id="shotMon">Other screen</button><button class="chip" id="shotLive">Live: off</button><button class="chip" id="shotClose">Close</button></div>
+    <img id="shotImg" alt="Your PC's screen">
+    <p class="hint" id="shotHint">Loading your screen…</p>
   </div>
 </div>
 
@@ -219,6 +255,8 @@
       return;
     }
     if (m.t === "audio" && m.url) { playVoice(m.url); return; }
+    if (m.t === "settings") { showSettings(m); return; }
+    if (m.t === "shot") { showShot(m); return; }
     if (m.t === "say" && m.text) {
       stopTyping();
       add("him", m.text);
@@ -434,14 +472,63 @@
     }, 25000);
   };
 
+  // ---------- settings (live, on the PC)
+  let settings = null;
+  const sv = (id) => $(id);
+  function showSettings(m) {
+    settings = m;
+    sv("sName").value = m.name || "";
+    const vs = String(m.voices || "").split("|").filter(Boolean), sel = sv("sVoice"); sel.innerHTML = "";
+    const gem = ["Charon","Fenrir","Puck","Orus","Algieba","Alnilam","Schedar","Gacrux","Iapetus","Umbriel","Kore","Aoede","Leda","Zephyr"];
+    for (const v of vs) { const o = document.createElement("option"); o.value = v; o.textContent = v + (gem.includes(v) ? "  (Gemini)" : "  (built-in)"); if (v === m.voice) o.selected = true; sel.appendChild(o); }
+    sv("sPersona").value = m.persona === "doom" ? "doom" : "jarvis";
+    sv("sTraits").value = String(m.traits || "").split("|").filter(Boolean).join("\n");
+    sv("sBrain").value = m.brain || "smart";
+    sv("sVoicereply").checked = m.voicereply !== "off"; sv("sConvo").checked = m.convo === "on"; sv("sKeepawake").checked = m.keepawake !== "off";
+    $("menuInfo").textContent = "Changes happen on " + (m.pc || "your PC") + " right away.";
+  }
+  const setIt = (key, val) => send({ t: "set", key, val: String(val), spk: speak ? "1" : "0" }).catch(() => add("pc", "Couldn't reach your PC.", true));
+  sv("sName").addEventListener("change", () => setIt("name", sv("sName").value));
+  sv("sVoice").addEventListener("change", () => { unlockAudio(); if (!speak) toggleSpeak(true); setIt("voice", sv("sVoice").value); });
+  sv("sPersona").addEventListener("change", () => setIt("persona", sv("sPersona").value));
+  sv("sTraitsSave").onclick = () => setIt("traits", sv("sTraits").value.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
+  sv("sBrain").addEventListener("change", () => setIt("brain", sv("sBrain").value));
+  for (const k of ["voicereply", "convo", "keepawake"]) sv("s" + k[0].toUpperCase() + k.slice(1)).addEventListener("change", (e) => setIt(k, e.target.checked ? "on" : "off"));
+  $("pRestart").onclick = () => { if (confirm("Restart your PC? It comes back once Windows signs in.")) send({ t: "power", do: "restart" }).catch(() => {}); };
+  $("pCancel").onclick = () => send({ t: "power", do: "cancel" }).catch(() => {});
+
+  // ---------- your PC's screen (a fresh picture when you open it; Live refreshes it every few seconds for up to 3 minutes)
+  let shotMon = 0, shotMons = 1, liveOn = false, liveUntil = 0, liveTimer = null, lastShotUrl = null, shotPending = false;
+  function askShot() { if (!keys || shotPending) return; shotPending = true; setTimeout(() => (shotPending = false), 8000); send({ t: "screen", mon: String(shotMon) }).catch(() => (shotPending = false)); }
+  async function showShot(m) {
+    shotPending = false; shotMons = parseInt(m.mons || "1", 10) || 1;
+    if (!m.url || !m.url.startsWith(RELAY + "file/")) return;
+    try {
+      const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
+      const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
+      $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u;
+      $("shotHint").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+      $("shotInfo").textContent = shotMons > 1 ? "Screen " + (shotMon + 1) + " of " + shotMons : "";
+      $("shotMon").style.display = shotMons > 1 ? "" : "none";
+    } catch (e) {}
+  }
+  function setLive(on) {
+    liveOn = on; $("shotLive").textContent = "Live: " + (on ? "on" : "off"); clearInterval(liveTimer); liveTimer = null;
+    if (on) { liveUntil = Date.now() + 180000; liveTimer = setInterval(() => { if (Date.now() > liveUntil || $("screen").className.indexOf("show") < 0) setLive(false); else askShot(); }, 3000); }
+  }
+  $("screenBtn").onclick = () => { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; askShot(); };
+  $("shotClose").onclick = () => { $("screen").classList.remove("show"); setLive(false); };
+  $("shotLive").onclick = () => setLive(!liveOn);
+  $("shotMon").onclick = () => { shotMon = (shotMon + 1) % Math.max(1, shotMons); askShot(); };
+
   // ---------- menu
-  $("menuBtn").onclick = () => $("menu").classList.add("show");
+  $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
   $("menuClose").onclick = () => $("menu").classList.remove("show");
   $("resync").onclick = async () => { $("menu").classList.remove("show"); listen(); try { await send({ t: "sync" }); } catch (e) {} };
   $("clearChat").onclick = () => { history = []; store.set("chat", "[]"); $("log").innerHTML = ""; $("menu").classList.remove("show"); };
   $("unpair").onclick = () => {
     if (!confirm("Disconnect this phone from " + botName + "?")) return;
-    ["secret", "since", "chat", "seen", "name"].forEach(store.del); location.reload();
+    ["secret", "since", "chat", "seen", "name", "histseen"].forEach(store.del); location.replace(location.pathname);
   };
 
   // iOS pauses the connection when the app is in the background: reconnect (and catch up) when it comes back
