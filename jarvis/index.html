@@ -278,56 +278,60 @@
     $("talkLabel").textContent = label || (state === "rec" ? "Listening… tap to send" : state === "busy" ? "Sending…" : "Tap to talk to " + botName);
     $("mic").classList.toggle("rec", state === "rec");
   }
+  let proc = null, srcNode = null, pcmChunks = [], vadTimer = null;
   async function startTalk() {
     if (!keys) return;
     unlockAudio(); if (!speak) toggleSpeak(true);
     try {
-      if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    } catch (e) { add("pc", "I need the microphone. Allow it in Settings > Safari > Microphone (or for this app), then try again.", true); return; }
-    const mime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", ""].find((m) => !m || (window.MediaRecorder && MediaRecorder.isTypeSupported(m)));
-    let chunks = [];
-    rec = new MediaRecorder(micStream, mime ? { mimeType: mime } : undefined);
-    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    rec.onstop = () => { const blob = new Blob(chunks, { type: rec.mimeType || "audio/mp4" }); rec = null; sendVoice(blob); };
-    rec.start(250); talkUi("rec");
-    try { navigator.vibrate && navigator.vibrate(15); } catch (e) {}
-    // stops by itself after you stop talking (like Jarvis on the PC)
-    try {
       recCtx = recCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (recCtx.state === "suspended") await recCtx.resume();
-      const src = recCtx.createMediaStreamSource(micStream), an = recCtx.createAnalyser(); an.fftSize = 1024; src.connect(an);
-      const buf = new Float32Array(an.fftSize); const t0 = performance.now(); let spoke = false, quietSince = 0, noise = 0.01;
-      const tick = () => {
-        if (!rec || rec.state !== "recording") { try { src.disconnect(); } catch (e) {} return; }
-        an.getFloatTimeDomainData(buf); let sum = 0; for (const v of buf) sum += v * v; const rms = Math.sqrt(sum / buf.length);
-        const now = performance.now();
-        if (now - t0 < 300) noise = Math.max(noise, rms);
-        const loud = rms > Math.max(0.02, noise * 2.5);
-        if (loud) { spoke = true; quietSince = 0; } else if (spoke && !quietSince) quietSince = now;
-        if ((spoke && quietSince && now - quietSince > 1300) || now - t0 > 30000 || (!spoke && now - t0 > 8000)) { stopTalk(!spoke); return; }
-        requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-    } catch (e) {}
+      if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) { add("pc", "I need the microphone. Allow it in Settings > Safari > Microphone (or for this app), then try again.", true); return; }
+    // the raw microphone sound, straight from the audio engine (no recording format to decode later)
+    pcmChunks = []; let spoke = false, quietSince = 0, noise = 0.008; const t0 = performance.now();
+    srcNode = recCtx.createMediaStreamSource(micStream);
+    proc = recCtx.createScriptProcessor(4096, 1, 1);
+    let level = 0;
+    proc.onaudioprocess = (e) => {
+      const d = e.inputBuffer.getChannelData(0); pcmChunks.push(new Float32Array(d));
+      let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i]; level = Math.sqrt(sum / d.length);
+    };
+    srcNode.connect(proc); proc.connect(recCtx.destination);
+    talkUi("rec"); try { navigator.vibrate && navigator.vibrate(15); } catch (e) {}
+    // stops by itself once you stop talking (like Jarvis on the PC)
+    vadTimer = setInterval(() => {
+      const now = performance.now();
+      if (now - t0 < 350) { noise = Math.max(noise, level); return; }
+      const loud = level > Math.max(0.018, noise * 2.2);
+      if (loud) { spoke = true; quietSince = 0; } else if (spoke && !quietSince) quietSince = now;
+      if ((spoke && quietSince && now - quietSince > 1300) || now - t0 > 30000) stopTalk(false);
+      else if (!spoke && now - t0 > 8000) stopTalk(true);
+    }, 100);
   }
-  let cancelNext = false;
-  function stopTalk(cancel) { cancelNext = !!cancel; if (rec && rec.state === "recording") rec.stop(); }
-  // recording -> 16 kHz mono WAV (what the PC's speech engine reads) -> encrypted -> the relay -> your PC
-  async function sendVoice(blob) {
-    if (cancelNext) { cancelNext = false; talkUi("idle"); return; }
+  function stopTalk(cancel) {
+    if (recState !== "rec") return;
+    clearInterval(vadTimer); vadTimer = null;
+    try { srcNode.disconnect(); proc.disconnect(); } catch (e) {}
+    const rate = recCtx.sampleRate, chunks = pcmChunks; pcmChunks = []; proc = null; srcNode = null;
+    if (cancel) { talkUi("idle", "Didn't hear anything - tap to try again"); setTimeout(() => recState === "idle" && talkUi("idle"), 2500); return; }
+    sendVoice(chunks, rate);
+  }
+  // microphone sound -> 16 kHz mono WAV (what the PC's speech engine reads) -> encrypted -> the relay -> your PC
+  async function sendVoice(chunks, rate) {
     talkUi("busy");
     try {
-      const ab = await blob.arrayBuffer();
-      const ctx = recCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const audio = await new Promise((res, rej) => ctx.decodeAudioData(ab.slice(0), res, rej));
-      const len = Math.max(1, Math.ceil(audio.duration * 16000));
-      const off = new OfflineAudioContext(1, len, 16000); const s2 = off.createBufferSource(); s2.buffer = audio; s2.connect(off.destination); s2.start();
-      const pcm = (await off.startRendering()).getChannelData(0);
-      const wav = new DataView(new ArrayBuffer(44 + pcm.length * 2));
-      const w = (o, str) => { for (let i = 0; i < str.length; i++) wav.setUint8(o + i, str.charCodeAt(i)); };
-      w(0, "RIFF"); wav.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVEfmt "); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
-      wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); w(36, "data"); wav.setUint32(40, pcm.length * 2, true);
-      for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); wav.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+      let n = 0; for (const c of chunks) n += c.length;
+      const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+      const ratio = rate / 16000, len = Math.floor(n / ratio);
+      if (len < 8000) throw new Error("too short");
+      const wav = new DataView(new ArrayBuffer(44 + len * 2));
+      const w = (p, str) => { for (let i = 0; i < str.length; i++) wav.setUint8(p + i, str.charCodeAt(i)); };
+      w(0, "RIFF"); wav.setUint32(4, 36 + len * 2, true); w(8, "WAVEfmt "); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+      wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); w(36, "data"); wav.setUint32(40, len * 2, true);
+      for (let i = 0; i < len; i++) {
+        const x = i * ratio, k = Math.floor(x), f = x - k, v0 = all[k] || 0, v1 = all[k + 1] || v0;
+        let v = v0 + (v1 - v0) * f; v = Math.max(-1, Math.min(1, v)); wav.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      }
       const url = await uploadFile(new Uint8Array(wav.buffer));
       pendingHeard = bubble("me", "🎙️ …"); scroll();
       typing();
