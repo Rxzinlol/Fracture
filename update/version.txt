@@ -1,2 +1,2 @@
-version=1.2.1
-notes=A realistic PS5 controller and a new gaming keyboard and mouse on the controller screen, smoother animations, Settings no longer blinks, an update button at the top of Settings, "out of PC mode" works every time, and you can rename Jarvis ("change your name to Friday").
+version=1.2.2
+notes=A slimmer, realistic PS5 controller and a modern 60% keyboard with a pro-style mouse on the controller screen, smoother animations, Settings no longer blinks, an update button at the top of Settings, "out of PC mode" works every time, and you can rename Jarvis ("change your name to Friday").

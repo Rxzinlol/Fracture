@@ -5788,7 +5788,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.0";
+        public const string Version = "1.2.2";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Fracture/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -10574,9 +10574,10 @@ Write-Output 'FILES OK'
             Dictionary<string, float[]> d = new Dictionary<string, float[]>();
             if (kind == "kbm")
             {
-                d["CLOSE"] = new float[] { 62, 178, 22 }; d["X"] = new float[] { 651, 247, 40 }; d["A"] = new float[] { 646, 369, 44 };
-                d["START"] = new float[] { 530, 491, 22 }; d["U"] = new float[] { 670, 430, 22 }; d["L"] = new float[] { 622, 491, 22 }; d["D"] = new float[] { 667, 491, 22 }; d["R"] = new float[] { 713, 491, 22 };
-                d["LCLICK"] = new float[] { 846, 217, 34 }; d["Y"] = new float[] { 916, 217, 34 }; d["LB"] = new float[] { 881, 209, 16 };
+                // the 60% keyboard: arrows live on the Fn layer of Right Shift / Alt / Fn / Ctrl
+                d["CLOSE"] = new float[] { 59, 219, 22 }; d["X"] = new float[] { 691, 219, 40 }; d["A"] = new float[] { 685, 325, 44 };
+                d["START"] = new float[] { 646, 431, 24 }; d["U"] = new float[] { 674, 378, 30 }; d["L"] = new float[] { 526, 431, 24 }; d["D"] = new float[] { 586, 431, 24 }; d["R"] = new float[] { 706, 431, 24 };
+                d["LCLICK"] = new float[] { 850, 216, 32 }; d["Y"] = new float[] { 914, 216, 32 }; d["LB"] = new float[] { 882, 208, 15 };
                 return d;
             }
             bool xb = kind == "xbox" || kind == "generic";
@@ -10653,7 +10654,7 @@ Write-Output 'FILES OK'
             string[][] left, right;
             if (kind == "kbm")
             {
-                left = new string[][] { new string[] { "CLOSE", "Esc" }, new string[] { "X", "Backspace" }, new string[] { "A", "Enter" }, new string[] { "START", "Menu key" }, new string[] { "U", "Arrow keys" } };
+                left = new string[][] { new string[] { "CLOSE", "Esc" }, new string[] { "X", "Backspace" }, new string[] { "A", "Enter" }, new string[] { "START", "Menu key" }, new string[] { "U", "Arrows (Fn)" } };
                 right = new string[][] { new string[] { "LB", "Scroll wheel" }, new string[] { "LCLICK", "Left click" }, new string[] { "Y", "Right click" } };
             }
             else
@@ -10955,7 +10956,7 @@ Write-Output 'FILES OK'
                 string[][] left, right;
                 if (kind == "kbm")
                 {
-                    left = new string[][] { new string[] { "U", "Arrow keys" }, new string[] { "CLOSE", "Esc" }, new string[] { "X", "Backspace" }, new string[] { "START", "Menu key" } };
+                    left = new string[][] { new string[] { "U", "Arrows (Fn)" }, new string[] { "CLOSE", "Esc" }, new string[] { "X", "Backspace" }, new string[] { "START", "Menu key" } };
                     right = new string[][] { new string[] { "A", "Left click / Enter" }, new string[] { "Y", "Right click" }, new string[] { "LB", "Scroll wheel" } };
                 }
                 else
