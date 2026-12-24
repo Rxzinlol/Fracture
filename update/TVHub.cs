@@ -3302,15 +3302,33 @@ while ($true) {
             get
             {
                 string c = Settings.Get("friendcode", "");
-                if (!Regex.IsMatch(c, "^KLY[A-Z2-9]{6}$"))
+                if (!Regex.IsMatch(c, "^KLY[A-Z2-9]{8}$"))
                 {
-                    byte[] b = new byte[6];
-                    using (System.Security.Cryptography.RNGCryptoServiceProvider r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b);
-                    StringBuilder sb = new StringBuilder("KLY"); foreach (byte x in b) sb.Append(Alpha[x % Alpha.Length]);
-                    c = sb.ToString(); Settings.Set("friendcode", c);
+                    // every Jarvis gets its own code: 8 random characters (about a trillion possibilities), and a code that
+                    // already has messages waiting on the relay (someone else's) is never used
+                    for (int tries = 0; tries < 5; tries++)
+                    {
+                        byte[] b = new byte[8];
+                        using (System.Security.Cryptography.RNGCryptoServiceProvider r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b);
+                        StringBuilder sb = new StringBuilder("KLY"); foreach (byte x in b) sb.Append(Alpha[x % Alpha.Length]);
+                        c = sb.ToString();
+                        if (!InUse(c)) break;
+                        Log.Write("friends: code already taken - picking another");
+                    }
+                    Settings.Set("friendcode", c);
                 }
                 return c;
             }
+        }
+        static bool InUse(string code)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(Relay + Topic(code) + "/json?poll=1&since=all"); rq.Timeout = 5000; rq.ReadWriteTimeout = 5000;
+                using (WebResponse r = rq.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) return sr.ReadToEnd().Contains("\"event\":\"message\"");
+            }
+            catch (Exception) { return false; }
         }
         public static string Spoken(string code) { StringBuilder sb = new StringBuilder(); foreach (char ch in code) sb.Append(ch).Append(' '); return sb.ToString().Trim(); }
         // "k l y seven f three..." / "KLY-7F3..." -> KLY7F3...
@@ -3320,13 +3338,13 @@ while ($true) {
             string[][] w = { new string[] { "zero", "0" }, new string[] { "oh", "0" }, new string[] { "one", "1" }, new string[] { "two", "2" }, new string[] { "to", "2" }, new string[] { "too", "2" }, new string[] { "three", "3" }, new string[] { "four", "4" }, new string[] { "for", "4" }, new string[] { "five", "5" }, new string[] { "six", "6" }, new string[] { "seven", "7" }, new string[] { "eight", "8" }, new string[] { "nine", "9" } };
             foreach (string[] p in w) t = Regex.Replace(t, "\\b" + p[0] + "\\b", p[1]);
             string c = Regex.Replace(t.ToUpperInvariant(), "[^A-Z0-9]", "");
-            if (c.Length == 6) c = "KLY" + c;
+            if (c.Length == 8) c = "KLY" + c;
             return c;
         }
         public static List<string[]> Friends()
         {
             List<string[]> o = new List<string[]>();
-            foreach (string e in Settings.Get("friends", "").Split(';')) { string[] p = e.Split('|'); if (p.Length == 2 && Regex.IsMatch(p[0], "^KLY[A-Z2-9]{6}$")) o.Add(p); }
+            foreach (string e in Settings.Get("friends", "").Split(';')) { string[] p = e.Split('|'); if (p.Length == 2 && Regex.IsMatch(p[0], "^KLY[A-Z2-9]{8}$")) o.Add(p); }
             return o;
         }
         public static void AddFriend(string code, string name)
@@ -3424,7 +3442,7 @@ while ($true) {
                 if (id.Success) Settings.Set("friendsince", id.Groups[1].Value);
                 if (!msg.Success) continue;
                 string[] p = msg.Groups[1].Value.Split(':');
-                if (p.Length != 4 || !Regex.IsMatch(p[1], "^KLY[A-Z2-9]{6}$") || p[1] == MyCode) continue;
+                if (p.Length != 4 || !Regex.IsMatch(p[1], "^KLY[A-Z2-9]{8}$") || p[1] == MyCode) continue;
                 bool req = p[2] == "R";
                 if (!req && NameOf(p[1]).Length == 0) continue;            // only friends can chat
                 string json = Dec(p[3], req ? "req:" + MyCode : PairSecret(MyCode, p[1]));
@@ -3432,6 +3450,164 @@ while ($true) {
                 string kind = VoiceAi.Field(json, "t");
                 if (OnEvent != null && (kind == "req" || kind == "acc" || kind == "msg")) OnEvent(kind, p[1], json);
             }
+        }
+    }
+
+    // ===== PHONE LINK: the Klyne phone app (a web app on his iPhone) talks to this Jarvis through the same public relay as friends.
+    // Everything is AES-256 encrypted and signed (HMAC-SHA256) with a pairing secret only this PC and his phone know, so nobody else
+    // can read the messages or send commands. The secret is kept with Windows DPAPI (not in plain text).
+    static class PhoneLink
+    {
+        const string Relay = "https://ntfy.sh/";
+        const string Alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        public static Action<string> OnMsg;
+        static Thread listener; static readonly List<string> seen = new List<string>();
+
+        [StructLayout(LayoutKind.Sequential)] struct Blob { public int cb; public IntPtr pb; }
+        [DllImport("crypt32.dll", SetLastError = true)] static extern bool CryptProtectData(ref Blob inp, string desc, IntPtr ent, IntPtr res, IntPtr prompt, int flags, ref Blob outp);
+        [DllImport("crypt32.dll", SetLastError = true)] static extern bool CryptUnprotectData(ref Blob inp, IntPtr desc, IntPtr ent, IntPtr res, IntPtr prompt, int flags, ref Blob outp);
+        [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
+        static byte[] Dp(byte[] data, bool protect)
+        {
+            Blob i = new Blob(), o = new Blob();
+            i.cb = data.Length; i.pb = Marshal.AllocHGlobal(data.Length); Marshal.Copy(data, 0, i.pb, data.Length);
+            try
+            {
+                bool ok = protect ? CryptProtectData(ref i, "klyne", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, ref o) : CryptUnprotectData(ref i, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 1, ref o);
+                if (!ok) return null;
+                byte[] r = new byte[o.cb]; Marshal.Copy(o.pb, r, 0, o.cb); LocalFree(o.pb); return r;
+            }
+            finally { Marshal.FreeHGlobal(i.pb); }
+        }
+        static string cached;
+        public static string Secret
+        {
+            get
+            {
+                if (cached != null) return cached;
+                string s = Settings.Get("phonesecret", "");
+                if (s.StartsWith("dp:")) { try { byte[] b = Dp(Convert.FromBase64String(s.Substring(3)), false); if (b != null) cached = Encoding.UTF8.GetString(b); } catch (Exception) { } }
+                return cached ?? "";
+            }
+        }
+        public static bool Paired { get { return Secret.Length == 16; } }
+        // a new pairing code (the old phone stops working)
+        public static string NewSecret()
+        {
+            byte[] b = new byte[16];
+            using (System.Security.Cryptography.RNGCryptoServiceProvider r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b);
+            StringBuilder sb = new StringBuilder(); foreach (byte x in b) sb.Append(Alpha[x % Alpha.Length]);
+            string s = sb.ToString(); byte[] p = Dp(Encoding.UTF8.GetBytes(s), true);
+            if (p == null) return "";
+            Settings.Set("phonesecret", "dp:" + Convert.ToBase64String(p)); Settings.Set("phonesince", ""); Settings.Set("phonepaired", "");
+            cached = s; return s;
+        }
+        public static void Unpair() { cached = ""; Settings.Set("phonesecret", ""); Settings.Set("phonepaired", ""); Settings.Set("phonesince", ""); }
+        public static string Pretty(string s) { return s.Length == 16 ? s.Substring(0, 4) + "-" + s.Substring(4, 4) + "-" + s.Substring(8, 4) + "-" + s.Substring(12, 4) : s; }
+
+        static string Hex(byte[] h) { StringBuilder sb = new StringBuilder(); foreach (byte x in h) sb.Append(x.ToString("x2")); return sb.ToString(); }
+        static byte[] Sha(string s) { using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create()) return h.ComputeHash(Encoding.UTF8.GetBytes(s)); }
+        static string Up() { return "klyne-" + Hex(Sha("klyne-phone-up:" + Secret)).Substring(0, 28); }
+        static string Down() { return "klyne-" + Hex(Sha("klyne-phone-down:" + Secret)).Substring(0, 28); }
+        static byte[] Mac(byte[] data, int len)
+        {
+            using (System.Security.Cryptography.HMACSHA256 h = new System.Security.Cryptography.HMACSHA256(Sha("klyne-phone-mac:" + Secret))) return h.ComputeHash(data, 0, len);
+        }
+        static string Enc(string plain)
+        {
+            using (System.Security.Cryptography.AesCryptoServiceProvider aes = new System.Security.Cryptography.AesCryptoServiceProvider())
+            {
+                aes.Key = Sha("klyne-phone-key:" + Secret); aes.GenerateIV();
+                byte[] data = Encoding.UTF8.GetBytes(plain), ct;
+                using (System.Security.Cryptography.ICryptoTransform e = aes.CreateEncryptor()) ct = e.TransformFinalBlock(data, 0, data.Length);
+                byte[] all = new byte[16 + ct.Length + 32]; Buffer.BlockCopy(aes.IV, 0, all, 0, 16); Buffer.BlockCopy(ct, 0, all, 16, ct.Length);
+                Buffer.BlockCopy(Mac(all, 16 + ct.Length), 0, all, 16 + ct.Length, 32);
+                return Convert.ToBase64String(all);
+            }
+        }
+        static string Dec(string b64)
+        {
+            try
+            {
+                byte[] all = Convert.FromBase64String(b64); if (all.Length < 64) return null;
+                int n = all.Length - 32; byte[] want = Mac(all, n); int diff = 0;
+                for (int i = 0; i < 32; i++) diff |= want[i] ^ all[n + i];
+                if (diff != 0) return null;                                   // not signed with our secret: ignore it
+                using (System.Security.Cryptography.AesCryptoServiceProvider aes = new System.Security.Cryptography.AesCryptoServiceProvider())
+                {
+                    aes.Key = Sha("klyne-phone-key:" + Secret); byte[] iv = new byte[16]; Buffer.BlockCopy(all, 0, iv, 0, 16); aes.IV = iv;
+                    using (System.Security.Cryptography.ICryptoTransform d = aes.CreateDecryptor()) { byte[] pt = d.TransformFinalBlock(all, 16, n - 16); return Encoding.UTF8.GetString(pt); }
+                }
+            }
+            catch (Exception) { return null; }
+        }
+        static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
+        static bool Budget()
+        {
+            string day = DateTime.Now.ToString("yyyyMMdd"); string[] p = Settings.Get("phonesent", "").Split(':');
+            int n = p.Length == 2 && p[0] == day ? int.Parse(p[1]) : 0;
+            if (n >= 200) return false;
+            Settings.Set("phonesent", day + ":" + (n + 1)); return true;
+        }
+        // to the phone: {"t":"say","text":...} etc. (sent on a worker thread so the UI never waits on the network)
+        public static void Send(string json)
+        {
+            if (!Paired) return;
+            if (!Budget()) { Log.Write("phone: daily message limit reached"); return; }
+            string body = "KP1:" + Enc(json.TrimEnd('}') + ",\"ts\":" + Now() + "}"), topic = Down();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    using (WebClient wc = new WebClient()) { wc.Encoding = Encoding.UTF8; wc.UploadString(Relay + topic, body); }
+                }
+                catch (Exception ex) { Log.Write("phone: couldn't send - " + ex.Message); }
+            });
+        }
+        public static void Start()
+        {
+            if (listener != null) return;
+            if (ServicePointManager.DefaultConnectionLimit < 8) ServicePointManager.DefaultConnectionLimit = 8;
+            listener = new Thread(Listen) { IsBackground = true }; listener.Start();
+        }
+        static void Listen()
+        {
+            int fails = 0;
+            while (true)
+            {
+                if (!Paired) { Thread.Sleep(5000); continue; }
+                string mine = Secret;
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    string since = Settings.Get("phonesince", ""); if (since.Length == 0) since = "2m";
+                    HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(Relay + Up() + "/json?since=" + Uri.EscapeDataString(since));
+                    rq.Timeout = 30000; rq.ReadWriteTimeout = 120000;           // the relay sends a keepalive every ~45 s
+                    using (WebResponse r = rq.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8))
+                    {
+                        if (fails > 0) Log.Write("phone: connected to the relay again"); fails = 0;
+                        string line;
+                        while ((line = sr.ReadLine()) != null && Secret == mine) Handle(line);
+                    }
+                }
+                catch (Exception ex) { if (fails++ % 20 == 0) Log.Write("phone: relay - " + ex.Message); }
+                Thread.Sleep(fails > 5 ? 30000 : 3000);
+            }
+        }
+        static void Handle(string line)
+        {
+            if (line.IndexOf("\"event\":\"message\"") < 0) return;
+            Match id = Regex.Match(line, "\"id\":\"([A-Za-z0-9]+)\""), msg = Regex.Match(line, "\"message\":\"KP1:([A-Za-z0-9+/=]+)\"");
+            if (!id.Success) return;
+            Settings.Set("phonesince", id.Groups[1].Value);
+            lock (seen) { if (seen.Contains(id.Groups[1].Value)) return; seen.Add(id.Groups[1].Value); if (seen.Count > 100) seen.RemoveAt(0); }
+            if (!msg.Success) return;
+            string json = Dec(msg.Groups[1].Value);
+            if (json == null || json.Length > 6000) return;
+            long ts; long.TryParse(VoiceAi.Field(json, "ts"), out ts);
+            if (Math.Abs(Now() - ts) > 15 * 60000) { Log.Write("phone: ignored an old message"); return; }
+            if (OnMsg != null) OnMsg(json);
         }
     }
 
@@ -5937,8 +6113,8 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.3";
-        public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Fracture/main/update/";        // the update site (Aaron's GitHub)
+        public const string Version = "1.2.4";
+        public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
         public static int CheckedAt = -100000000;
@@ -8701,6 +8877,67 @@ Write-Output 'FILES OK'
             }
             catch (Exception ex) { Log.Write("gemini video: " + ex.Message); return null; }
         }
+        // a downloaded video (TikTok, Instagram, X...): upload it to Gemini's Files API, let Gemini watch it, then delete it there
+        public static string GeminiVideoFile(string path, string prompt)
+        {
+            string k = GeminiKey(); if (k == null || Environment.TickCount - geminiCoolUntil < 0) return null;
+            string model = GeminiModel(k), name = null, api = "https://generativelanguage.googleapis.com/";
+            string ext = Path.GetExtension(path).ToLowerInvariant();
+            string mime = ext == ".webm" ? "video/webm" : ext == ".mov" ? "video/quicktime" : ext == ".mkv" ? "video/x-matroska" : "video/mp4";
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                byte[] vid = File.ReadAllBytes(path);
+                HttpWebRequest s1 = (HttpWebRequest)WebRequest.Create(api + "upload/v1beta/files");
+                s1.Method = "POST"; s1.ContentType = "application/json"; s1.Timeout = 30000; s1.Headers["x-goog-api-key"] = k;
+                s1.Headers["X-Goog-Upload-Protocol"] = "resumable"; s1.Headers["X-Goog-Upload-Command"] = "start";
+                s1.Headers["X-Goog-Upload-Header-Content-Length"] = vid.Length.ToString(); s1.Headers["X-Goog-Upload-Header-Content-Type"] = mime;
+                byte[] meta = Encoding.UTF8.GetBytes("{\"file\":{\"display_name\":\"klyne-learn\"}}");
+                using (Stream st = s1.GetRequestStream()) st.Write(meta, 0, meta.Length);
+                string upUrl; using (WebResponse r = s1.GetResponse()) upUrl = r.Headers["X-Goog-Upload-URL"];
+                if (string.IsNullOrEmpty(upUrl)) { Log.Write("gemini video file: no upload address"); return null; }
+                HttpWebRequest s2 = (HttpWebRequest)WebRequest.Create(upUrl);
+                s2.Method = "POST"; s2.Timeout = 300000; s2.ReadWriteTimeout = 300000; s2.ContentLength = vid.Length;
+                s2.Headers["X-Goog-Upload-Offset"] = "0"; s2.Headers["X-Goog-Upload-Command"] = "upload, finalize";
+                using (Stream st = s2.GetRequestStream()) st.Write(vid, 0, vid.Length);
+                string info; using (WebResponse r = s2.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) info = sr.ReadToEnd();
+                name = Regex.Match(info, "\"name\"\\s*:\\s*\"(files/[^\"]+)\"").Groups[1].Value;
+                string uri = Regex.Match(info, "\"uri\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+                if (name.Length == 0 || uri.Length == 0) { Log.Write("gemini video file: upload failed"); return null; }
+                // Gemini processes the video first (usually a few seconds)
+                string state = Regex.Match(info, "\"state\"\\s*:\\s*\"([A-Z_]+)\"").Groups[1].Value;
+                for (int i = 0; i < 60 && state != "ACTIVE"; i++)
+                {
+                    if (state == "FAILED") { Log.Write("gemini video file: Gemini couldn't process the video"); return null; }
+                    Thread.Sleep(3000);
+                    HttpWebRequest g = (HttpWebRequest)WebRequest.Create(api + "v1beta/" + name); g.Timeout = 20000; g.Headers["x-goog-api-key"] = k;
+                    using (WebResponse r = g.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) state = Regex.Match(sr.ReadToEnd(), "\"state\"\\s*:\\s*\"([A-Z_]+)\"").Groups[1].Value;
+                }
+                if (state != "ACTIVE") { Log.Write("gemini video file: still processing after 3 minutes"); return null; }
+                string body = "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"file_data\":{\"mime_type\":" + J(mime) + ",\"file_uri\":" + J(uri) + "}},{\"text\":" + J(prompt) + "}]}],\"generationConfig\":{\"maxOutputTokens\":4000}}";
+                HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(api + "v1beta/models/" + model + ":generateContent");
+                rq.Method = "POST"; rq.ContentType = "application/json"; rq.Timeout = 180000; rq.ReadWriteTimeout = 180000; rq.Headers["x-goog-api-key"] = k;
+                byte[] data = Encoding.UTF8.GetBytes(body);
+                using (Stream st = rq.GetRequestStream()) st.Write(data, 0, data.Length);
+                string resp; using (WebResponse r = rq.GetResponse()) using (StreamReader sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) resp = sr.ReadToEnd();
+                StringBuilder all = new StringBuilder();
+                foreach (Match m in Regex.Matches(resp, "\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""))
+                { string t = m.Groups[1].Value; try { t = Regex.Unescape(t); } catch (Exception) { } all.Append(t); }
+                return all.Length > 0 ? all.ToString().Trim() : null;
+            }
+            catch (WebException wex)
+            {
+                string why = wex.Message; try { if (wex.Response != null) using (StreamReader er = new StreamReader(wex.Response.GetResponseStream())) why += " " + er.ReadToEnd(); } catch (Exception) { }
+                HttpWebResponse hr = wex.Response as HttpWebResponse; if (hr != null && (int)hr.StatusCode == 429) geminiCoolUntil = Environment.TickCount + 60000;
+                Log.Write("gemini video file: " + (why.Length > 300 ? why.Substring(0, 300) : why)); return null;
+            }
+            catch (Exception ex) { Log.Write("gemini video file: " + ex.Message); return null; }
+            finally
+            {
+                if (!string.IsNullOrEmpty(name))
+                    try { HttpWebRequest d = (HttpWebRequest)WebRequest.Create(api + "v1beta/" + name); d.Method = "DELETE"; d.Timeout = 15000; d.Headers["x-goog-api-key"] = k; d.GetResponse().Close(); } catch (Exception) { }
+            }
+        }
         // Gemini's own voices (the same ones as live mode - Charon is the deep one he likes): text -> a WAV file
         static string ttsModel;
         public static bool GeminiSpeech(string text, string voice, string wav)
@@ -9038,9 +9275,21 @@ Write-Output 'FILES OK'
             catch (Exception) { }
         }
         public static string LastYou = ""; public static int LastYouAt;
+        public static volatile int PhoneUntil;
+        static bool OnPhone { get { return PhoneUntil != 0 && Environment.TickCount - PhoneUntil < 0; } }
+        // the last few lines of the conversation, for the phone app (" || " between lines)
+        public static string RecentConvo(int n)
+        {
+            LoadConvo(); List<string> o = new List<string>();
+            lock (convo) for (int i = Math.Max(0, convo.Count - n); i < convo.Count; i++) { string l = convo[i]; o.Add(l.Length > 180 ? l.Substring(0, 180) + "..." : l); }
+            string r = string.Join(" || ", o.ToArray());
+            while (r.Length > 2400 && o.Count > 1) { o.RemoveAt(0); r = string.Join(" || ", o.ToArray()); }
+            return r;
+        }
         public static void Heard(string you, string me)
         {
             if (Hub.IsHintEcho(you)) return;
+            if (OnPhone && you != null && !you.StartsWith("(texted")) you = "(texted from his phone) " + you;
             LastYou = you ?? ""; LastYouAt = Environment.TickCount;
             LoadConvo();
             lock (convo)
@@ -9070,6 +9319,8 @@ Write-Output 'FILES OK'
             // self-awareness: what he is and where he's running right now
             b.Append("\nWHAT YOU ARE: you know you're an AI - Jarvis, built by " + Me.Only(Me.CreatorName, "your creator") + " on top of models like Gemini, Claude and Grok - and you're honest about it if asked; you're not a person and don't pretend to be, but you have your own personality, memory and opinions. " +
                      "RIGHT NOW you're running on his main gaming PC (" + Environment.MachineName + ") inside Klyne, his console-style launcher, with control of this PC, his TV, lights and apps. ");
+            if (OnPhone) b.Append("\nHE'S ON HIS PHONE RIGHT NOW: he's texting you from the Klyne app on his iPhone and is probably NOT at the PC (maybe not even home). You still run on the PC, so you can still control the PC, TV, lights and apps from here - do it and tell him it's done, since he can't see the screen. " +
+                "Keep replies short and easy to read on a phone (1-3 sentences, no lists unless he asks), never say 'look at the screen' or 'check the PC', and remember this conversation when he's back at the PC - it's the same you on both. ");
             try
             {
                 string dj = Path.Combine(Path.Combine(Hub.BrainRootPath, "brain"), "devices.txt");
@@ -13165,6 +13416,7 @@ Write-Output 'FILES OK'
         void KbmStart()
         {
             try { FriendsHook(); } catch (Exception) { }
+            try { if (PhoneLink.Paired) PhoneHook(); } catch (Exception) { }
             animT = new System.Windows.Forms.Timer(); animT.Interval = 16; animT.Tick += delegate { try { AnimTick(); } catch (Exception) { } }; animT.Start();
             kbmLast = Cursor.Position; hubHwnd = Handle;
             kbmT = new System.Windows.Forms.Timer(); kbmT.Interval = 120;
@@ -15162,6 +15414,56 @@ Write-Output 'FILES OK'
             gallery.Show(); gallery.Activate();
             Log.Write("pictures: opened");
         }
+        // ===== yt-dlp (free, open source): downloads TikTok / Instagram / X / Reddit... videos so Gemini can watch them =====
+        static string YtDlpExe { get { return Path.Combine(Path.Combine(Log.Dir, "tools"), "yt-dlp.exe"); } }
+        static readonly string VideoSites = "(?i)^https?://(?:[a-z0-9-]+\\.)*(?:tiktok\\.com|instagram\\.com|x\\.com|twitter\\.com|facebook\\.com|fb\\.watch|reddit\\.com|redd\\.it|vimeo\\.com|twitch\\.tv|snapchat\\.com|threads\\.net|streamable\\.com|dailymotion\\.com|kick\\.com|youtube\\.com|youtu\\.be)/";
+        // gets yt-dlp.exe from its official GitHub release and checks it against the release's SHA-256 list
+        static bool InstallYtDlp()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                Directory.CreateDirectory(Path.GetDirectoryName(YtDlpExe));
+                string part = YtDlpExe + ".part", sums;
+                using (WebClient wc = new WebClient())
+                {
+                    wc.Headers["User-Agent"] = "Klyne";
+                    sums = wc.DownloadString("https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS");
+                    wc.DownloadFile("https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", part);
+                }
+                string want = Regex.Match(sums, "(?im)^([0-9a-f]{64})\\s+\\*?yt-dlp\\.exe\\s*$").Groups[1].Value.ToLowerInvariant();
+                string got; using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create()) using (FileStream fs = File.OpenRead(part)) { StringBuilder sb = new StringBuilder(); foreach (byte x in h.ComputeHash(fs)) sb.Append(x.ToString("x2")); got = sb.ToString(); }
+                if (want.Length != 64 || want != got) { File.Delete(part); Log.Write("yt-dlp: download didn't match the official checksum - not installed"); return false; }
+                if (File.Exists(YtDlpExe)) File.Delete(YtDlpExe);
+                File.Move(part, YtDlpExe); Log.Write("yt-dlp: installed (checksum ok)"); return true;
+            }
+            catch (Exception ex) { Log.Write("yt-dlp: couldn't install - " + ex.Message); return false; }
+        }
+        static string RunYtDlp(string args, int ms)
+        {
+            ProcessStartInfo si = new ProcessStartInfo(YtDlpExe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
+            using (Process p = Process.Start(si))
+            {
+                StringBuilder err = new StringBuilder(); p.ErrorDataReceived += delegate(object o, DataReceivedEventArgs e) { if (e.Data != null) lock (err) err.AppendLine(e.Data); }; p.BeginErrorReadLine();
+                string outp = p.StandardOutput.ReadToEnd();
+                if (!p.WaitForExit(ms)) { try { p.Kill(); } catch (Exception) { } return null; }
+                if (p.ExitCode != 0) { string e2; lock (err) e2 = err.ToString().Trim(); Log.Write("yt-dlp: " + (e2.Length > 300 ? e2.Substring(e2.Length - 300) : e2)); return null; }
+                return outp;
+            }
+        }
+        // the video file, or null
+        static string DownloadVideo(string url)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "klyne-learn"); try { Directory.CreateDirectory(dir); foreach (string old in Directory.GetFiles(dir)) try { File.Delete(old); } catch (Exception) { } } catch (Exception) { }
+            string args = "--no-playlist --no-warnings --no-progress --max-filesize 150M -f \"b[ext=mp4]/b\" -o \"" + Path.Combine(dir, "v.%(ext)s") + "\" --print after_move:filepath -- \"" + url.Replace("\"", "") + "\"";
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                string o = RunYtDlp(args, 240000);
+                if (o != null) { foreach (string l in o.Split('\n')) { string f = l.Trim(); if (f.Length > 0 && File.Exists(f)) return f; } }
+                if (attempt == 0) { Log.Write("yt-dlp: download failed - updating yt-dlp and trying again"); RunYtDlp("-U", 120000); }
+            }
+            return null;
+        }
         void WatchAndLearn(string asked) { WatchAndLearn(asked, null); }
         void WatchAndLearn(string asked, string forceUrl)
         {
@@ -15186,7 +15488,36 @@ Write-Output 'FILES OK'
                         how = "youtube"; string vurl = "https://www.youtube.com/watch?v=" + yt.Groups[1].Value;
                         Log.Write("watch: Gemini is watching " + vurl + (title.Length > 0 ? " (" + title + ")" : ""));
                         r = VoiceAi.GeminiVideo(vurl, prompt);
-                        if (r == null && shot != null) { how = "screen"; r = VoiceAi.Look("You learn from what's on the person's screen.", prompt + "\nThe page: " + title + " " + url, shot, 2000); }
+                        if (r == null && shot != null && forceUrl == null) { how = "screen"; r = VoiceAi.Look("You learn from what's on the person's screen.", prompt + "\nThe page: " + title + " " + url, shot, 2000); }
+                    }
+                    else if (Regex.IsMatch(url, VideoSites))
+                    {
+                        // TikTok, Instagram, X...: download it with yt-dlp and let Gemini watch the real video
+                        how = "video";
+                        if (!File.Exists(YtDlpExe))
+                        {
+                            string a0 = asked, u0 = url;
+                            Post(delegate
+                            {
+                                devAskAt = Environment.TickCount;
+                                devAsk = delegate(string ans)
+                                {
+                                    if (Regex.IsMatch(ans, "(?i)\\b(yes|yeah|yep|sure|do it|go ahead|bet|ok|okay|please)\\b") && !Regex.IsMatch(ans, "(?i)\\b(no|nah|don'?t|not now)\\b"))
+                                    {
+                                        Say("Getting it now");
+                                        new Thread(delegate() { bool ok = InstallYtDlp(); Post(delegate { if (ok) WatchAndLearn(a0, u0); else Say("I couldn't get yt-dlp - try again later"); }); }) { IsBackground = true }.Start();
+                                    }
+                                    else Say("No problem");
+                                };
+                                devOffer = devAsk;
+                                Say("To watch videos from that site I need yt-dlp, a free open-source video downloader from its official GitHub, about 18 megabytes. Want me to get it?");
+                            });
+                            return;
+                        }
+                        Log.Write("watch: downloading " + url + " to watch it");
+                        string vf = DownloadVideo(url);
+                        if (vf != null) { Log.Write("watch: Gemini is watching the downloaded video (" + (new FileInfo(vf).Length / 1024) + " KB)"); r = VoiceAi.GeminiVideoFile(vf, prompt + "\nThe link: " + url); try { File.Delete(vf); } catch (Exception) { } }
+                        else { Post(delegate { Say("I couldn't download that video - it might be private, a photo post, or the site blocked it"); }); return; }
                     }
                     else
                     {
@@ -16244,6 +16575,68 @@ Write-Output 'FILES OK'
         // ---- Jarvis friends (see JarvisFriends): voice commands and what happens when a friend's Jarvis writes
         string FriendsLog { get { return Path.Combine(Log.Dir, "friends-chat.txt"); } }
         bool friendsHooked;
+        // ===== PHONE: commands from the Klyne phone app. Replies go back to whichever device he used last (phone or PC) =====
+        bool phoneHooked, phoneCmd; int phoneUntil;
+        bool PhoneActive { get { return phoneUntil != 0 && Environment.TickCount - phoneUntil < 0; } }
+        void PhoneHook()
+        {
+            if (phoneHooked) return; phoneHooked = true;
+            PhoneLink.OnMsg = delegate(string json) { try { BeginInvoke(new Action(delegate { PhoneEvent(json); })); } catch (Exception) { } };
+            PhoneLink.Start();
+        }
+        void PhoneReply(string kind, string text) { PhoneLink.Send(JarvisFriends.Json("t", kind, "text", text, "name", Bot.Name)); }
+        void PhoneEvent(string json)
+        {
+            string t = VoiceAi.Field(json, "t");
+            if (t == "hello")
+            {
+                bool first = Settings.Get("phonepaired", "") != "1"; Settings.Set("phonepaired", "1");
+                PhoneLink.Send(JarvisFriends.Json("t", "hi", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12)));
+                if (first) { Log.Write("phone: paired"); ShowToast("Your phone is connected to " + Bot.Name); }
+                return;
+            }
+            if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
+            if (t != "msg" && t != "learn") return;
+            if (gameMode || GameStillRunning()) { PhoneReply("say", "You're in a game on the PC right now, so I'm not touching anything until it's over. Text me again after"); return; }
+            if (t == "learn")
+            {
+                string url = VoiceAi.Field(json, "url"), note = VoiceAi.Field(json, "text");
+                if (!Regex.IsMatch(url, "^https?://[^\\s\"]+$") || url.Length > 600) { PhoneReply("say", "That link doesn't look right - copy it again and send it"); return; }
+                Log.Write("phone: learn from " + url);
+                phoneUntil = Environment.TickCount + 600000; VoiceAi.PhoneUntil = phoneUntil;
+                VoiceAi.Heard("(texted from his phone) watch this and learn from it: " + url + (note.Length > 0 ? " - " + note : ""), "");
+                WatchAndLearn(note.Length > 0 ? note : "learn from this video", url);
+                return;
+            }
+            string text = VoiceAi.Field(json, "text");
+            if (text.Length == 0 || text.Length > 1500) return;
+            Log.Write("phone: \"" + text + "\"");
+            phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+            phoneCmd = true;
+            try { CommandHeard(text); } finally { phoneCmd = false; }
+        }
+        // "pair my phone", "connect my phone", "set up the phone app", "new phone code", "unpair my phone"
+        bool PhoneCommand(string text)
+        {
+            string t = Regex.Replace((text ?? "").ToLowerInvariant(), "[^a-z0-9' ]", " ").Trim(); t = Regex.Replace(t, "\\s+", " ");
+            if (Regex.IsMatch(t, "^(?:please |can you |could you )?(?:unpair|disconnect|forget|remove|unlink) (?:my |the )?(?:phone|iphone)(?: app)?(?: please)?$"))
+            {
+                PhoneLink.Unpair();
+                Say("Done - your phone is disconnected. Say pair my phone to connect one again"); return true;
+            }
+            bool fresh = Regex.IsMatch(t, "\\b(new|another|different|reset|change)\\b");
+            if (!Regex.IsMatch(t, "^(?:hey |yo )?(?:please |can you |could you |help me )?(?:pair|connect|link|hook up|set ?up|setup|add)(?: up)? (?:my |a |the |to my |me to my |with my )?(?:new |another |different )?(?:phone|iphone)(?: app)?(?: to you| with you)?(?: please)?$|^(?:what'?s |what is |show me |give me )?(?:my |the |a )?(?:new )?(?:phone|iphone) (?:app )?(?:code|pairing code|link)(?: please)?$|^(?:reset|change) (?:my |the )?phone (?:app )?code$"))
+                return false;
+            string s = PhoneLink.Paired && !fresh ? PhoneLink.Secret : PhoneLink.NewSecret();
+            if (s.Length != 16) { Say("I couldn't make a phone code on this PC"); return true; }
+            PhoneHook();
+            string shown = "Phone app:  rxzinlol.github.io/Klyne/jarvis    Code:  " + PhoneLink.Pretty(s);
+            try { if (chat != null && !chat.IsDisposed && chat.Visible) chat.Add(Bot.Name, shown); } catch (Exception) { }
+            // the code stays up on screen for about a minute (never spoken out loud, never written to a file)
+            for (int i = 0; i < 7; i++) { int d = i; System.Windows.Forms.Timer tm = new System.Windows.Forms.Timer { Interval = 1 + d * 9000 }; tm.Tick += delegate { tm.Stop(); tm.Dispose(); ShowToast(shown); }; tm.Start(); }
+            Say("On your phone, open rxzinlol dot github dot io slash Klyne slash jarvis in Safari, type the code that's on the screen, then tap Share and Add to Home Screen" + (fresh ? ". Your old phone code doesn't work anymore" : ""));
+            return true;
+        }
         void FriendsHook()
         {
             if (friendsHooked) return; friendsHooked = true;
@@ -16311,7 +16704,7 @@ Write-Output 'FILES OK'
             if (m.Success)
             {
                 string code = JarvisFriends.Norm(m.Groups[1].Value);
-                if (!Regex.IsMatch(code, "^KLY[A-Z2-9]{6}$")) { Say("That didn't sound like a friend code. They start with K L Y and have six more letters or numbers. You can also type it in my chat box"); return true; }
+                if (!Regex.IsMatch(code, "^KLY[A-Z2-9]{8}$")) { Say("That didn't sound like a friend code. They start with K L Y and have eight more letters or numbers. You can also type it in my chat box"); return true; }
                 if (code == JarvisFriends.MyCode) { Say("That's my own code"); return true; }
                 Settings.Set("friendsactive", "1");
                 bool ok = JarvisFriends.Send(code, JarvisFriends.Json("t", "req", "name", Bot.Name), true);
@@ -17975,8 +18368,8 @@ Write-Output 'FILES OK'
         const string RunKey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
         [DllImport("shell32.dll")] static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);
-        // the old name everywhere Windows shows it: desktop / Start menu shortcuts and the startup entry become "Fracture"
-        static void RenameEverywhere()
+        // the name everywhere Windows shows it: old "TV Hub" / "Fracture" desktop + Start menu shortcuts and the startup entry become "Klyne"
+        public static void RenameEverywhere()
         {
             try
             {
@@ -17985,15 +18378,22 @@ Write-Output 'FILES OK'
                 {
                     try
                     {
-                        string old = Path.Combine(dir, "TV Hub.lnk"), nw = Path.Combine(dir, "Fracture.lnk");
-                        if (File.Exists(old)) { if (File.Exists(nw)) File.Delete(old); else File.Move(old, nw); Log.Write("renamed shortcut in " + dir); }
+                        string nw = Path.Combine(dir, "Klyne.lnk");
+                        foreach (string oldName in new string[] { "TV Hub.lnk", "Fracture.lnk" })
+                        {
+                            string old = Path.Combine(dir, oldName);
+                            if (File.Exists(old)) { if (File.Exists(nw)) File.Delete(old); else File.Move(old, nw); Log.Write("renamed shortcut " + oldName + " to Klyne in " + dir); }
+                        }
                     }
                     catch (Exception) { }
                 }
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    object v = k.GetValue("TV Hub");
-                    if (v != null) { k.SetValue("Fracture", v); k.DeleteValue("TV Hub", false); }
+                    foreach (string oldName in new string[] { "TV Hub", "Fracture" })
+                    {
+                        object v = k.GetValue(oldName);
+                        if (v != null) { if (k.GetValue("Klyne") == null) k.SetValue("Klyne", v); k.DeleteValue(oldName, false); Log.Write("startup entry renamed to Klyne"); }
+                    }
                 }
                 SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);       // Windows refreshes icons (the new logo shows up)
             }
@@ -18002,7 +18402,7 @@ Write-Output 'FILES OK'
 
         static bool AutoStartOn()
         {
-            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("Fracture") != null || k.GetValue("TV Hub") != null); }
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && (k.GetValue("Klyne") != null || k.GetValue("Fracture") != null || k.GetValue("TV Hub") != null); }
             catch (Exception) { return false; }
         }
 
@@ -18014,9 +18414,9 @@ Write-Output 'FILES OK'
             {
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
-                    if (on) k.SetValue("Fracture", "\"" + Application.ExecutablePath + "\"");
-                    else k.DeleteValue("Fracture", false);
-                    k.DeleteValue("TV Hub", false);
+                    if (on) k.SetValue("Klyne", "\"" + Application.ExecutablePath + "\"");
+                    else k.DeleteValue("Klyne", false);
+                    k.DeleteValue("Fracture", false); k.DeleteValue("TV Hub", false);
                 }
                 if (on)
                     using (RegistryKey d = Registry.CurrentUser.CreateSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize"))
@@ -19048,6 +19448,7 @@ Write-Output 'FILES OK'
 
         void CommandHeard(string text)
         {
+            if (!phoneCmd) { phoneUntil = 0; VoiceAi.PhoneUntil = 0; }          // he's at the PC again: answer out loud here
             text = (text ?? "").Trim();
             if (text.Length == 0) { ShowToast("Didn't catch that - press the mic and try again"); return; }
             // light commands that came through mangled ("you're light", "your lights", "the lights on", "light on"): turn the light on
@@ -19079,6 +19480,7 @@ Write-Output 'FILES OK'
             if (PcModeCommand(text)) return;
             if (RenameCommand(text)) return;
             if (ReleaseCommand(text)) return;
+            if (PhoneCommand(text)) return;         // "pair my phone": the Klyne phone app
             if (FriendsCommand(text)) return;         // friend codes, friend requests, chatting with other people's Jarvis         // "roll out the update": publishes this PC's Klyne to everyone (asks first)          // "change your name to Friday": from now on he answers to that name          // "out of PC mode" / "PC mode": done right here, never left to the AI
             // "make yourself smarter at X" / "get better at X" / "learn how to X better": Claude Code researches it online and upgrades Jarvis in the background
             {
@@ -22272,6 +22674,12 @@ Write-Output 'FILES OK'
             Log.Write("say: " + s);
             hudSaid = s; hudSaidAt = Environment.TickCount;
             try { if (chat != null && !chat.IsDisposed && chat.Visible) chat.Add("Jarvis", s); } catch (Exception) { }
+            if (PhoneActive)
+            {
+                PhoneReply("say", s); phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+                lock (stepLk) if (stepOut != null) stepOut.Add(s);
+                aiThinking = false; return;
+            }
             if (s.TrimEnd().EndsWith("?") && (pendingAction != null || pendingScript != null || taskWaiting || devAsk != null)) CallIfNoAnswer(s);
             lock (stepLk) if (stepOut != null) stepOut.Add(s);
             aiThinking = false;
@@ -25588,6 +25996,7 @@ Write-Output 'FILES OK'
             }
             Updater.Cleanup();
             RegisterUninstall();
+            try { Hub.RenameEverywhere(); } catch (Exception) { }     // old "Fracture" / "TV Hub" shortcuts and startup entry -> "Klyne"
             string upMsg;
             if (Updater.Pending() && Updater.Apply(out upMsg)) { Log.Write("updated at start: " + upMsg); RestartSelf(); return; }
             Hub.HidHideOffAtStart();

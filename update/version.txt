@@ -1,2 +1,2 @@
-version=1.2.3
-notes=A PS5 controller traced from the real thing, a 60% keyboard and G Pro-style mouse, and uninstalling now removes everything (Settings > Apps > Installed apps).
+version=1.2.4
+notes=Talk to Jarvis from your phone (say "pair my phone"), Jarvis learns from TikTok, Instagram and X videos, every Jarvis has his own friend code and personality, and shortcuts now say Klyne.
