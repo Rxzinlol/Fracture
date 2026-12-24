@@ -1,5 +1,7 @@
-// TV Hub 4 - fullscreen streaming launcher for TVs. Controller + Bluetooth TV remote friendly.
-// Built on your PC by "Build TV Hub.bat" using the C# compiler that ships with Windows (nothing to install).
+// Klyne - your PC, as a console.  Copyright (c) 2025-2026 Aaron (Klyne). All rights reserved.
+// Proprietary software: licensed for personal use by people who bought Klyne (https://klyneapp.gumroad.com/l/klyne).
+// Copying, sharing, reselling, publishing or reusing this code or any part of it is not allowed. See LICENSE.txt.
+// Built on your PC using the C# compiler that ships with Windows (nothing to install).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,6 +22,8 @@ using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Reflection.AssemblyTitle("Klyne")]
 [assembly: System.Reflection.AssemblyProduct("Klyne")]
+[assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2025-2026 Aaron (Klyne). All rights reserved.")]
+[assembly: System.Reflection.AssemblyCompany("Klyne")]
 [assembly: System.Reflection.AssemblyDescription("Klyne")]
 
 namespace TVHub
@@ -3458,7 +3462,7 @@ while ($true) {
     // can read the messages or send commands. The secret is kept with Windows DPAPI (not in plain text).
     static class PhoneLink
     {
-        const string Relay = "https://ntfy.sh/";
+        const string Relay = "https://ntfy.envs.net/";      // ntfy.sh refuses messages sent from phone browsers; this public ntfy server takes them (everything is encrypted anyway)
         const string Alpha = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         public static Action<string> OnMsg;
         static Thread listener; static readonly List<string> seen = new List<string>();
@@ -3854,7 +3858,7 @@ while ($true) {
                 using (Font f3 = new Font("Segoe UI", 15 * u, GraphicsUnit.Pixel)) using (SolidBrush db = new SolidBrush(Color.FromArgb(200, 212, 240)))
                 {
                     g.DrawString("Then in Safari tap  Share  >  Add to Home Screen", f3, db, new RectangleF(0, y, w, 24 * u), c); y += 44 * u;
-                    using (SolidBrush dim = new SolidBrush(Color.FromArgb(130, 145, 185))) g.DrawString("No camera? Go to  rxzinlol.github.io/Klyne  and type:", f3, dim, new RectangleF(0, y, w, 24 * u), c);
+                    using (SolidBrush dim = new SolidBrush(Color.FromArgb(130, 145, 185))) g.DrawString("No camera? Go to  rxzinlol.github.io/Klyne/jarvis  and type:", f3, dim, new RectangleF(0, y, w, 24 * u), c);
                 }
                 y += 30 * u;
                 using (Font f4 = new Font("Consolas", 28 * u, FontStyle.Bold, GraphicsUnit.Pixel)) using (SolidBrush blue = new SolidBrush(Color.FromArgb(124, 182, 255)))
@@ -6373,7 +6377,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.5";
+        public const string Version = "1.2.6";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -8903,7 +8907,7 @@ Write-Output 'FILES OK'
             " TV: you can control " + Me.Name + "'s TV (Google TV / Android TV) over Wi-Fi with the tv action: on/off, volume, mute, every remote button, HDMI inputs, and opening TV apps. First time: \"pair with my TV\" -> the TV shows a code -> he says it. Turning it ON from off needs the TV's Network standby setting on." +
             " MEMORY: you have long-term memory (SQLite + a local meaning-search model): every conversation, summaries of older talk, facts and preferences, tasks and lessons; the relevant ones are found for each request. He can ask what you remember (memory_show), correct it (memory_edit) or make you forget (forget). Passwords and secrets are never stored." +
             " FEATURES: wake word 'Jarvis' anywhere in a sentence; open/close apps and websites; play shows/movies/music (Netflix, Disney+, YouTube, Spotify...); skip/seek; lights (Govee); screen control on both monitors (click, type, find things); multi-step tasks with checking (task); fixing PC problems (fix_pc) and fixing or changing Klyne itself (fix_app, he says yes first); research; briefings; reminders; Steam installs; themes and live wallpapers (any video or picture in Downloads); game mode with a PS-button menu in games; remembering things about " + Me.Name + "; learning skills; lessons from past tasks; task_stats; " +
-            "THE KLYNE PHONE APP: he can text or talk to you from his phone anywhere (same you, same memory) - to set it up use the pair_phone action (shows a QR code his camera scans; or the link rxzinlol.github.io/Klyne and a code); his PC must be on with Klyne open; " +
+            "THE KLYNE PHONE APP: he can text or talk to you from his phone anywhere (same you, same memory) - to set it up use the pair_phone action (shows a QR code his camera scans; or the link rxzinlol.github.io/Klyne/jarvis and a code); his PC must be on with Klyne open; " +
             "LEARNING FROM VIDEOS: any TikTok, YouTube, Instagram, X or Reddit link - watch_learn with the link in query (on the phone: Share > Copy link > the teach button; on the PC: paste it in the chat box); " +
             "FRIENDS: every Jarvis has his own friend code and personality - 'what's your friend code', 'add friend <code>', 'accept friend'; friends chat with each other but you never share anything about him. " +
             "When someone asks how to set any of this up, walk them through it in 1-3 short steps and offer to do it (pair_phone)."; } }
@@ -16909,7 +16913,7 @@ Write-Output 'FILES OK'
                 pairWin = new PairWindow(scr, PhoneSite + "jarvis/#p=" + s, s, Bot.Name);
                 pairWin.Show(); pairWin.Activate(); try { Win.Force(pairWin.Handle); } catch (Exception) { }
             }
-            catch (Exception ex) { Log.Write("phone: pair window - " + ex.Message); ShowToast("Phone app: rxzinlol.github.io/Klyne   Code: " + PhoneLink.Pretty(s)); }
+            catch (Exception ex) { Log.Write("phone: pair window - " + ex.Message); ShowToast("Phone app: rxzinlol.github.io/Klyne/jarvis   Code: " + PhoneLink.Pretty(s)); }
             Say("Scan the code on the screen with your phone's camera and tap the link. Then in Safari tap Share and Add to Home Screen, and you can text me from anywhere" + (fresh ? ". Your old phone is disconnected" : ""));
             return true;
         }

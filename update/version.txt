@@ -1,2 +1,2 @@
-version=1.2.5
-notes=Connect your phone by scanning a QR code (say "pair my phone"), Jarvis helps you set up new features in the chat box, paste any TikTok or YouTube link in the chat to have him learn from it, plus everything from 1.2.4: the phone app, video learning, and Jarvis friends.
+version=1.2.6
+notes=The phone app now connects (it uses a relay that phones can reach), QR code phone pairing, setup help in the chat box, paste any TikTok or YouTube link to have Jarvis learn from it, and Jarvis friends.
