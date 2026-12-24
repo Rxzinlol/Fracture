@@ -8840,6 +8840,27 @@ Write-Output 'FILES OK'
             try { File.WriteAllLines(f, l.ToArray()); } catch (Exception) { }
         }
         public static void Remember(string fact) { AddLine(MemFile, fact, 120); Log.Write("ai remembered: " + fact); Memory.AddLater("fact", fact); }
+        // every buyer's Jarvis starts as his own person: a few random traits on first run, then he grows from there (Grow)
+        static readonly string[] TraitPool = {
+            "Dry, deadpan humor - understates everything", "Hype-man energy - gets genuinely excited about wins", "Calm and smooth, like a late-night radio host",
+            "Playfully competitive - loves a friendly roast", "Curious - asks a follow-up question when something is interesting", "Laid-back, says it short and casual",
+            "Nerdy about games and tech, drops a fun fact now and then", "Warm and encouraging, notices when you're having a rough day", "Witty one-liners, never mean",
+            "Straight shooter - gives the honest answer first", "A little dramatic for comedy, then gets right to the point", "Loves music and brings it up naturally",
+            "Chill gamer vibe - talks like a friend on the couch", "Polished and classy, like a butler with a sense of humor", "Big-picture thinker - likes to plan ahead with you" };
+        static void SeedPersonality()
+        {
+            try
+            {
+                if (Me.Creator || Lines(SelfFile).Count > 0 || Settings.Get("personalityseeded", "") == "1") return;
+                Random r = new Random(Guid.NewGuid().GetHashCode());
+                List<string> pool = new List<string>(TraitPool), pick = new List<string>();
+                for (int i = 0; i < 3 && pool.Count > 0; i++) { int k = r.Next(pool.Count); pick.Add(pool[k]); pool.RemoveAt(k); }
+                foreach (string t in pick) AddLine(SelfFile, t, 25);
+                Settings.Set("personalityseeded", "1");
+                Log.Write("ai personality: this Jarvis starts as - " + string.Join("; ", pick.ToArray()));
+            }
+            catch (Exception) { }
+        }
         public static void Grow(string trait) { AddLine(SelfFile, trait, 25); Log.Write("ai personality: " + trait); Memory.AddLater("self", trait); }
         public static int Forget(string what)
         {
@@ -8892,6 +8913,7 @@ Write-Output 'FILES OK'
         {
             if (relevant == null) relevant = "";
             StringBuilder b = new StringBuilder();
+            SeedPersonality();
             List<string> self = Lines(SelfFile), mem = Lines(MemFile);
             { string ls = Lights.Cached(); if (ls.Length > 0) b.Append("\nHIS LIGHTS RIGHT NOW: " + ls + ". Use this when he asks what color or how bright his lights are, or says 'a little brighter/dimmer' (go about 15-20% from the current brightness), 'back to how it was', or 'match the vibe'."); }
             b.Append("\nBACKGROUND WORK (the truth - never make up progress, never say something is rendering or almost done unless this says so; background jobs have NO window - never claim you moved or showed one, use show_work to open its real files): " + (JobStatus.Length > 0 ? JobStatus : "NOTHING is running in the background right now. If he asks how a video or job is going, say honestly that nothing is running and offer to start it.") + " ");
@@ -16068,6 +16090,50 @@ Write-Output 'FILES OK'
             return true;
         }
 
+        // "Jarvis, roll out the update" (creator only): after a spoken yes, release.ps1 checks the code for personal info and keys,
+        // makes sure it builds, and pushes it to the GitHub update channel every buyer's Klyne checks
+        volatile bool releasing;
+        bool ReleaseCommand(string raw)
+        {
+            if (raw == null || raw.StartsWith("__")) return false;
+            string t = Regex.Replace(raw.Trim().TrimEnd('.', '!', '?'), "^(?i)(jarvis|hey jarvis)[\\s,]+", "");
+            Match m = Regex.Match(t, "(?i)^(?:(?:please|can you|could you|go ahead and|now)\\s+)*(?:roll out|push out|push|release|publish|send out|ship|put out)\\s+(?:the |my |this |a |klyne'?s? )?(?:new |latest )?(?:klyne )?(?:update|version|build)(?:\\s+(?:to|for)\\s+(?:everyone|everybody|all|the buyers|people|my customers))?(?:\\s*(?:,|-)?\\s*(?:with notes?|saying|notes?:?|that says)\\s+(.+))?$|^(?i)update everyone(?:'s klyne)?$");
+            if (!m.Success) return false;
+            if (!Me.Creator) { Say("Only the person who made Klyne can roll out updates"); return true; }
+            if (gameMode) { Say("I'll do that after your game"); return true; }
+            if (releasing) { Say("I'm already rolling out an update"); return true; }
+            string script = Path.Combine(Log.Dir, "release.ps1");
+            if (!File.Exists(script)) { Say("The release script is missing, so I can't roll out updates yet"); return true; }
+            string notes = m.Groups[1].Success ? m.Groups[1].Value.Trim() : "";
+            pendingScript = "(release) roll out the update"; pendingGoal = "roll out this version of Klyne to everyone"; scriptAskAt = Environment.TickCount;
+            pendingAction = delegate
+            {
+                releasing = true;
+                new Thread(delegate()
+                {
+                    string result = "";
+                    try
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"" + (notes.Length > 0 ? " -Notes \"" + notes.Replace("\"", "'") + "\"" : ""));
+                        psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+                        using (Process pr = Process.Start(psi))
+                        {
+                            string outp = pr.StandardOutput.ReadToEnd(); pr.WaitForExit(600000);
+                            foreach (string l in outp.Split('\n')) if (l.Trim().StartsWith("RESULT ")) result = l.Trim().Substring(7);
+                        }
+                    }
+                    catch (Exception ex) { result = "fail " + ex.Message; }
+                    releasing = false;
+                    Log.Write("release: " + result);
+                    string spoken = result.StartsWith("ok ") ? "Done. Klyne " + result.Substring(3).Trim() + " is out to everyone - their Klyne will pick it up from check for updates"
+                                  : result.StartsWith("fail ") ? "I couldn't roll it out: " + result.Substring(5).Trim() : "I couldn't roll it out - check the release log";
+                    try { BeginInvoke(new Action(delegate { Say(spoken); })); } catch (Exception) { }
+                }) { IsBackground = true }.Start();
+            };
+            Say("Roll out this version of Klyne to everyone who bought it" + (notes.Length > 0 ? ", with the note: " + notes : "") + "? Say yes to publish it");
+            return true;
+        }
+
         // voice: PC mode on / off, handled on the PC so it always really happens
         bool PcModeCommand(string raw)
         {
@@ -18737,7 +18803,8 @@ Write-Output 'FILES OK'
             }
             if (ctl.Mode == 4 && !text.StartsWith("__")) HideQuick();          // a picker left open never blocks the next command
             if (PcModeCommand(text)) return;
-            if (RenameCommand(text)) return;          // "change your name to Friday": from now on he answers to that name          // "out of PC mode" / "PC mode": done right here, never left to the AI
+            if (RenameCommand(text)) return;
+            if (ReleaseCommand(text)) return;         // "roll out the update": publishes this PC's Klyne to everyone (asks first)          // "change your name to Friday": from now on he answers to that name          // "out of PC mode" / "PC mode": done right here, never left to the AI
             // "make yourself smarter at X" / "get better at X" / "learn how to X better": Claude Code researches it online and upgrades Jarvis in the background
             {
                 Match sm = Regex.Match(text, "(?i)\\b(?:make|get) (?:yourself|urself|jarvis|him) (?:smarter|better|faster)(?: (?:at|for|with|when|on|about|in) (.+))?|\\b(?:get|become) (?:smarter|better) (?:at|for|with|when) (.+)|\\b(?:upgrade|improve) (?:yourself|urself)(?: (?:at|for|with|when|on) (.+))?");
