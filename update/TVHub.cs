@@ -10577,7 +10577,7 @@ Write-Output 'FILES OK'
                 // the 60% keyboard: arrows live on the Fn layer of Right Shift / Alt / Fn / Ctrl
                 d["CLOSE"] = new float[] { 59, 219, 22 }; d["X"] = new float[] { 691, 219, 40 }; d["A"] = new float[] { 685, 325, 44 };
                 d["START"] = new float[] { 646, 431, 24 }; d["U"] = new float[] { 674, 378, 30 }; d["L"] = new float[] { 526, 431, 24 }; d["D"] = new float[] { 586, 431, 24 }; d["R"] = new float[] { 706, 431, 24 };
-                d["LCLICK"] = new float[] { 850, 216, 32 }; d["Y"] = new float[] { 914, 216, 32 }; d["LB"] = new float[] { 882, 208, 15 };
+                d["LCLICK"] = new float[] { 845, 220, 32 }; d["Y"] = new float[] { 917, 220, 32 }; d["LB"] = new float[] { 881, 212, 15 };
                 return d;
             }
             bool xb = kind == "xbox" || kind == "generic";
