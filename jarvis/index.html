@@ -203,7 +203,7 @@
     lastHeardPc = Date.now(); status("on");
     if (m.name && m.name !== botName) { botName = m.name; store.set("name", botName); showName(); }
     if (m.t === "hi" || m.t === "hist") {
-      if (pairing) { pairing = false; secret = pendingSecret; store.set("secret", secret); $("pair").classList.remove("show"); add("him", "Connected. Text me anything, or send me a video to learn from."); }
+      if (pairing) { pairing = false; secret = pendingSecret; store.set("secret", secret); keepCode(secret); $("pair").classList.remove("show"); add("him", "Connected. Text me anything, or send me a video to learn from."); }
       if (m.hist) mergeHistory(m.hist);
       return;
     }
@@ -341,10 +341,12 @@
   scroll();
   // opened from the QR code on the PC: the code rides in the #fragment (never sent to any server) - connect right away
   const hp = (location.hash.match(/[#&]p=([A-Za-z0-9-]{16,19})/) || [])[1];
-  if (hp) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  // the code stays in the address (#, never sent to a server): an iPhone home-screen app has its own storage, so the saved
+  // link has to carry the code for it to stay connected
+  const keepCode = (c) => { try { history.replaceState(null, "", location.pathname + location.search + "#p=" + c); } catch (e) {} };
   if (hp && normCode(hp) !== secret) { $("pair").classList.add("show"); $("code").value = normCode(hp).replace(/(.{4})(?=.)/g, "$1-"); status("wait"); $("pairBtn").click(); }
   else if (!secret) { $("pair").classList.add("show"); status("wait"); }
-  else setup(secret).then(() => { listen(); status("wait"); send({ t: "sync" }).catch(() => status("off")); });
+  else { keepCode(secret); setup(secret).then(() => { listen(); status("wait"); send({ t: "sync" }).catch(() => status("off")); }); }
 })();
 </script>
 </body>
