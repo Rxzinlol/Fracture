@@ -228,10 +228,12 @@
   // the PC's recent conversation (including what he said out loud at the PC): shown so you can pick up where you left off
   function mergeHistory(h) {
     const lines = String(h).split(" || ").map((x) => x.trim()).filter(Boolean);
-    const fresh = lines.filter((l) => !/\(texted from his phone\)/.test(l) && !history.some((x) => x.k === "pc" && x.t === l)).slice(-6);
+    let seenH = []; try { seenH = JSON.parse(store.get("histseen", "[]")); } catch (e) {}
+    const fresh = lines.filter((l) => !/\(texted from his phone\)/.test(l) && seenH.indexOf(l) < 0).slice(-6);
+    store.set("histseen", JSON.stringify(seenH.concat(lines).slice(-80)));
     if (!fresh.length) return;
     add("pc", "At your PC earlier", true);
-    for (const l of fresh) add("pc", l.replace(/^\[[^\]]+\]\s*Them:\s*/, "You said: ").replace(/^You:\s*/, botName + ": "));
+    for (const l of fresh) add("pc", l.replace(/^\[[^\]]+\]\s*Them:\s*/, "You said: ").replace(/^You:\s*/, botName + ": ").replace(/\[did: [^\]]*\]\s*/g, ""));
   }
 
   // ---------- UI
