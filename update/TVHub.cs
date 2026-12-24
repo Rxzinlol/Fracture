@@ -18713,7 +18713,10 @@ Write-Output 'FILES OK'
             // light commands that came through mangled ("you're light", "your lights", "the lights on", "light on"): turn the light on
             {
                 string lt = Regex.Replace(text.ToLowerInvariant(), "[^a-z' ]", "").Trim();
-                if (Regex.IsMatch(lt, "^(?:you'?re|your|you are|the|turn|turn the|turned the|turn my|my|ur|yo|on the|lights?)?\\s*lights?(?: on| up)?(?: please)?$") || Regex.IsMatch(lt, "^(?:turn|turned|tour|term|torn) (?:on )?(?:the |my )?(?:light|lights|light up)(?: on)?$"))
+                // "lights off" often comes through as "not the lights", "knock the lights", "lights of", "lights out"
+                if (Regex.IsMatch(lt, "^(?:not|knot|nod|knock|naught|nought|nah|no|of|off|odd|lot|lots) (?:the |my |your |da )?lights?(?: off| of)?(?: please)?$|^(?:the |my |your )?lights? (?:of|off|offs|out|awf)(?: please)?$|^(?:shut|switch|turn|turned|kill|cut) (?:off|out) (?:the |my |your )?lights?$"))
+                { Log.Write("voice: \"" + text + "\" heard as lights off"); text = "turn off the light"; }
+                else if (Regex.IsMatch(lt, "^(?:you'?re|your|you are|the|turn|turn the|turned the|turn my|my|ur|yo|on the|lights?)?\\s*lights?(?: on| up)?(?: please)?$") || Regex.IsMatch(lt, "^(?:turn|turned|tour|term|torn) (?:on )?(?:the |my )?(?:light|lights|light up)(?: on)?$"))
                 { Log.Write("voice: \"" + text + "\" heard as a light command"); text = "turn on the light"; }
                 else if (Regex.IsMatch(lt, "^(?:turn|turned|tour|term|torn) (?:off )?(?:the |my )?lights? off$|^lights? off$|^(?:kill|cut) (?:the |my )?lights?$"))
                 { Log.Write("voice: \"" + text + "\" heard as a light command"); text = "turn off the light"; }
