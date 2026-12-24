@@ -1,17 +1,22 @@
-# Fracture
+# Klyne
 
-A PS5-style home screen for your Windows PC, with **Jarvis** - your own voice assistant.
+A console-style home screen for your Windows PC (PS5 / Xbox feel, controller or keyboard and mouse), with **Jarvis** - your own voice assistant.
 Made by Aaron De La Garza.
 
 ## Download
-**[Download Fracture](https://github.com/Rxzinlol/Fracture/raw/main/Fracture.zip)**, then:
+**[Download Klyne](https://github.com/Rxzinlol/Fracture/raw/main/Klyne.zip)**, then:
 1. Right-click the zip -> **Extract All**.
-2. Open the folder and double-click **Install Fracture**.
+2. Open the folder and double-click **Install Klyne**.
+3. Follow the 3 short steps for the Chrome extension (Chrome only lets you do that part).
 
-On first start Jarvis says hi and asks your name. He only learns about you, and your data stays on your PC.
+Klyne opens by itself, starts with Windows, and downloads its 4K live themes in the background.
 
-## Jarvis's brain
-Pick one in Settings (the gear on the home screen): the free AI on your PC, your own Claude key, or your own ChatGPT (OpenAI API) key.
+## Jarvis needs a little AI credit
+Jarvis thinks with Claude (by Anthropic) - pay-as-you-go, about $5 lasts a long time.
+After he learns your name, Jarvis explains it and opens the Claude sign-in: sign in, add credit under **Billing**, then **API keys -> Create key -> Copy**. Klyne picks the key up by itself.
+Say "Jarvis, set up your brain" any time to open it again.
 
 ## Updates
-Fracture updates itself - no re-download. Settings -> **Check for updates**, or say "Jarvis, update yourself".
+Klyne updates itself. Settings -> **Check for updates**, or say "Jarvis, update yourself".
+
+*Klyne is not affiliated with Sony, Microsoft, Epic Games, Valve, Netflix, Anthropic or any service shown.*

@@ -1,2 +1,2 @@
-version=1.0.0
-notes=The first shared version of Fracture: Jarvis learns your name, a Jarvis button for talking or typing, 28 voices, and your choice of brain - free AI on your PC, Claude or ChatGPT.
+version=1.2.0
+notes=Fracture is now Klyne: a cleaner console look, keyboard and mouse mode that switches by itself, a "See your controller" view for PS5, PS4, Xbox and generic pads, reminders and email widgets, Jarvis always answers (he asks again if he didn't catch you), install free apps on a Google TV by voice, and "close everything" really closes everything.

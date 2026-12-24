@@ -23,6 +23,12 @@
   if (window[VERKEY]) return;
   window[VERKEY] = true;
   const alive = () => { try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; } };
+  // an older copy left behind by an update can still draw its (now dead) Home / Close bar: only this version's bar may show
+  try {
+    const hideOld = () => { if (document.getElementById('tvhub-oldbar' + chrome.runtime.getManifest().version.replace(/\./g, ''))) return; const st = document.createElement('style'); st.id = 'tvhub-oldbar' + chrome.runtime.getManifest().version.replace(/\./g, '');
+      st.textContent = '[data-tvhub="mousebar"]:not([data-tvhub-v="' + chrome.runtime.getManifest().version + '"]){display:none!important}'; (document.head || document.documentElement).appendChild(st); };
+    hideOld(); document.addEventListener('DOMContentLoaded', hideOld);
+  } catch (e) { }
 
   const SEL = [
     'a[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
@@ -64,6 +70,101 @@
   let ownerName = "";      // whose profile to pick ("Who's watching?") - the Fracture owner's name, set by Fracture
   try { chrome.storage.local.get("ownerName", (r) => { ownerName = (r && r.ownerName) || ""; }); } catch (e) { }
   if (IS_TOP) send('hello');
+
+  // ===== Discord friends for Klyne: read HIS friends list off discord.com (only reads the page, never sends anything to Discord) =====
+  if (IS_TOP && location.host === 'discord.com') {
+    let triedAll = false;
+    const readFriends = () => {
+      try {
+        if (/^\/login/.test(location.pathname)) { send('dfriends?d=' + encodeURIComponent('"LOGIN"')); return; }
+        if (!/^\/channels\/@me\/?$/.test(location.pathname)) return;
+        // the "All" tab, so offline friends are included too
+        if (!triedAll) {
+          const tabs = Array.from(document.querySelectorAll('[role="tab"], [class*="tabBar"] [class*="item"]'));
+          const all = tabs.find(t => (t.textContent || '').trim() === 'All');
+          if (all && all.getAttribute('aria-selected') !== 'true') { all.click(); triedAll = true; setTimeout(readFriends, 2500); return; }
+          triedAll = true;
+        }
+        // direct-message channel ids by name (the left sidebar), so a click opens the right chat
+        const dms = {};
+        document.querySelectorAll('a[href^="/channels/@me/"]').forEach(l => {
+          const m = l.getAttribute('href').match(/\/channels\/@me\/(\d+)/);
+          const nm = ((l.getAttribute('aria-label') || l.textContent || '').split(/[,(]/)[0] || '').trim().toLowerCase();
+          if (m && nm) dms[nm] = m[1];
+        });
+        // the list only draws the rows on screen, so scroll through it and collect every friend
+        const list = document.querySelector('[class*="peopleList"]');
+        if (!list) return;
+        const seen = {}, out = [];
+        const grab = () => {
+          list.querySelectorAll('[class*="peopleListItem"]').forEach(row => {
+            const idEl = row.querySelector('[data-list-item-id^="people___"]');
+            const id = idEl ? idEl.getAttribute('data-list-item-id').split('___')[1] : '';
+            const nameEl = row.querySelector('[data-username-with-effects]');
+            const name = nameEl ? nameEl.getAttribute('data-username-with-effects') : ((row.innerText || '').split('\n')[0] || '').trim();
+            if (!name || seen[id || name]) return;
+            seen[id || name] = 1;
+            let status = 'Offline';
+            const lab = Array.from(row.querySelectorAll('[aria-label]')).map(e => e.getAttribute('aria-label')).find(x => /,\s*(Online|Idle|Do Not Disturb|Offline|Streaming|Invisible)\s*$/i.test(x || ''));
+            if (lab) status = lab.split(',').pop().trim();
+            const lines = (row.innerText || '').split('\n').map(x => x.trim()).filter(x => x && x.length < 80);
+            const activity = lines.slice(1).find(x => !/^(online|idle|offline|do not disturb)$/i.test(x) && x !== name) || '';
+            const img = row.querySelector('img[src*="cdn.discordapp.com/avatars"], img[src*="cdn.discordapp.com/embed/avatars"]');
+            out.push({ i: id, n: name, s: status, a: activity.slice(0, 60), c: dms[name.toLowerCase()] || '', v: img ? img.src.split('?')[0] : '' });
+          });
+        };
+        list.scrollTop = 0;
+        let steps = 0;
+        const step = () => {
+          grab();
+          if (steps++ < 60 && list.scrollTop + list.clientHeight < list.scrollHeight - 4) { list.scrollTop += Math.max(200, list.clientHeight - 80); setTimeout(step, 350); return; }
+          list.scrollTop = 0;
+          if (out.length) send('dfriends?d=' + encodeURIComponent(JSON.stringify(out.slice(0, 300))));
+        };
+        setTimeout(step, 300);
+      } catch (e) { }
+    };
+    setTimeout(readFriends, 8000);
+    setInterval(() => {
+      // after a TV Mode update this old copy is cut off: reload the page so the new one takes over
+      let alive = false; try { alive = !!(chrome.runtime && chrome.runtime.id); } catch (e) { }
+      if (!alive) { location.reload(); return; }
+      triedAll = false; readFriends();
+    }, 60000);     // live: a friend you remove is gone on the next read     // live: a friend you remove is gone on the next read
+  }
+
+
+  // ===== Email widget for Klyne: reads the top of HIS Gmail inbox (sender, subject, date, unread). Read-only: never clicks, sends, marks or deletes anything =====
+  if (IS_TOP && location.host === 'accounts.google.com' && /mail\.google\.com/.test(location.href)) {
+    setTimeout(() => send('gmail?d=' + encodeURIComponent('"LOGIN"')), 4000);     // Gmail wants a sign-in: tell Klyne (nothing on this page is read)
+  }
+  if (IS_TOP && location.host === 'mail.google.com') {
+    const readMail = () => {
+      try {
+        const rows = Array.from(document.querySelectorAll('tr.zA')).slice(0, 15);
+        if (!rows.length) return;
+        const out = rows.map(r => {
+          const who = r.querySelector('.yW [email], .yW [name], .yP, .zF');
+          const from = who ? (who.getAttribute('name') || who.textContent || who.getAttribute('email') || '') : '';
+          const subj = r.querySelector('.bog'); const snip = r.querySelector('.y2'); const dt = r.querySelector('td.xW span, .xW span');
+          const tid = r.querySelector('[data-thread-id]') || r.querySelector('[data-legacy-thread-id]');
+          return {
+            i: tid ? (tid.getAttribute('data-thread-id') || tid.getAttribute('data-legacy-thread-id')) : ((subj ? subj.textContent : '') + from).slice(0, 80),
+            f: from.trim().slice(0, 60), s: (subj ? subj.textContent : '').trim().slice(0, 140),
+            p: (snip ? snip.textContent : '').replace(/^\s*[-\u2013]\s*/, '').trim().slice(0, 220),
+            d: (dt ? (dt.textContent || '') : '').trim().slice(0, 24), u: r.classList.contains('zE') ? 1 : 0
+          };
+        });
+        send('gmail?d=' + encodeURIComponent(JSON.stringify(out)));
+      } catch (e) { }
+    };
+    setTimeout(readMail, 7000);
+    setInterval(() => {
+      let alive = false; try { alive = !!(chrome.runtime && chrome.runtime.id); } catch (e) { }
+      if (!alive) { location.reload(); return; }
+      readMail();
+    }, 60000);
+  }
 
   // no mouse pointer while you use the D-pad (comes back the moment a real mouse moves)
   const noCursor = document.createElement('style');
@@ -1128,6 +1229,19 @@
     }
     return false;
   }
+  // YouTube: the first (most recent) video in his watch history
+  async function ytHistoryFirst() {
+    if (!/youtube\./.test(location.hostname)) return;
+    if (location.pathname !== '/feed/history') { try { sessionStorage.setItem('tvhub_after', 'ythistoryfirst'); } catch (e) { } location.href = 'https://www.youtube.com/feed/history'; return; }
+    showOsd('\u25B6  Your last watched video');
+    const t0 = Date.now();
+    while (Date.now() - t0 < 12000) {
+      await sleepMs(350);
+      const a = document.querySelector('ytd-browse a#video-title[href*="/watch"], ytd-browse a#thumbnail[href*="/watch"], ytd-browse a[href*="/watch?v="]');
+      if (a) { activate(a); const t2 = Date.now(); while (Date.now() - t2 < 8000) { await sleepMs(400); if (location.pathname === '/watch') { ensurePlaying(); afterPlayFull(); return; } } return; }
+    }
+    showOsd('Your history is empty or YouTube is signed out');
+  }
   async function playFirst(q) {
     showOsd('\u25B6  Finding ' + q);
     if (/disneyplus\./.test(location.hostname)) {
@@ -1239,7 +1353,7 @@
   }, true);
   if (IS_TOP) {
     setTimeout(() => { if (tvWindow()) pickProfile(); }, 1500);
-    try { const after = sessionStorage.getItem('tvhub_after'); if (after) { sessionStorage.removeItem('tvhub_after'); if (after.startsWith('playfirst')) setTimeout(() => playFirst(after.slice(10)), 600); else if (after === 'playnow') ensurePlaying(); } } catch (e) { }
+    try { const after = sessionStorage.getItem('tvhub_after'); if (after) { sessionStorage.removeItem('tvhub_after'); if (after.startsWith('playfirst')) setTimeout(() => playFirst(after.slice(10)), 600); else if (after === 'ythistoryfirst') setTimeout(ytHistoryFirst, 600); else if (after === 'playnow') ensurePlaying(); } } catch (e) { }
     let pcBusy = false;
     const runCmd = (c) => { try { return runCmd2(c); } catch (e) { send('pagelog?m=' + encodeURIComponent('error: ' + e.message)); } };
     const runCmd2 = (c) => {
@@ -1251,6 +1365,8 @@
           return;
         }
         if (part.startsWith('playfirst')) { playFirst(part.slice(10)); return; }
+        if (part === 'ythistoryfirst') { ytHistoryFirst(); return; }
+        if (part === 'sendurl') { const v = document.querySelector('video'); send('pageurl?u=' + encodeURIComponent(location.href) + '&t=' + encodeURIComponent(document.title) + '&s=' + (v ? Math.floor(v.currentTime) : -1)); return; }
         if (part.startsWith('pick ')) { pickItem(part.slice(5)); return; }
         if (part === 'list') { reportItems(); return; }
         if (part === 'back') { history.back(); return; }
@@ -1314,7 +1430,7 @@
   if (IS_TOP && /(^|\.)open\.spotify\.com$/.test(location.hostname)) {
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
     const setInput = (inp, v) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; inp.focus(); set.call(inp, v); inp.dispatchEvent(new Event('input', { bubbles: true })); };
-    const norm = (x) => (x || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const norm = (x) => { const t = (x || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); return t || (x || '').replace(/[\uFE0E\uFE0F\u200D\s]/g, '').trim(); };   // emoji-only names stay as their emoji
     // your playlists (the library list on the left), so Fracture knows their names
     function libItems() {
       return [...document.querySelectorAll('a[href^="/playlist/"], a[href="/collection/tracks"]')].filter(a => (a.innerText || a.getAttribute('aria-label') || '').trim().length);
@@ -1361,8 +1477,7 @@
       }
       // 2. not in your library: search Spotify's playlists
       const inp = document.querySelector('input[data-testid="search-input"], input[role="combobox"][type="search"], form[role="search"] input');
-      if (inp) setInput(inp, name);
-      else { history.pushState({}, '', '/search/' + encodeURIComponent(name) + '/playlists'); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+      await spSearch(inp, name, '/playlists');
       while (Date.now() < until) {
         await sleep(400);
         const chip = [...document.querySelectorAll('main a, main button, [role="tablist"] a, [role="tablist"] button')].find(e => /^playlists$/i.test((e.innerText || '').trim()));
@@ -1372,12 +1487,24 @@
       }
       return false;
     }
+    // Spotify (late 2026) only searches when you press Enter in the box: type it, press Enter, and if the page still isn't the results, go there directly
+    async function spSearch(inp, text, tail) {
+      const onResults = () => /^\/search\//.test(location.pathname) && decodeURIComponent(location.pathname).toLowerCase().includes(text.toLowerCase().split(' ')[0]);
+      if (inp) {
+        setInput(inp, text);
+        await sleep(350);
+        for (const type of ['keydown', 'keypress', 'keyup']) inp.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+        const f = inp.closest('form'); if (f) { try { if (f.requestSubmit) f.requestSubmit(); } catch (e) { } }
+        const t0 = Date.now(); while (!onResults() && Date.now() - t0 < 1500) await sleep(150);
+      }
+      if (!onResults()) { history.pushState({}, '', '/search/' + encodeURIComponent(text) + tail); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+      try { inp && inp.blur(); } catch (e) { }
+    }
     async function spPlay(q) {
       if (/^playlist:/i.test(q)) return spPlaylist(q.slice(9).trim());
       const want = q.toLowerCase();
       const inp = document.querySelector('input[data-testid="search-input"], input[role="combobox"][type="search"], form[role="search"] input');
-      if (inp) setInput(inp, q);
-      else { history.pushState({}, '', '/search/' + encodeURIComponent(q)); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }
+      await spSearch(inp, q, '');
       const until = Date.now() + 15000, t0 = Date.now();
       while (Date.now() < until) {
         await sleep(300);
@@ -1392,6 +1519,7 @@
         if (rowBtn) { rowBtn.click(); return true; }
         if (songRow) { songRow.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, view: window })); return true; }
       }
+      send('pagelog?m=' + encodeURIComponent('spotify: no play button. path=' + location.pathname + ' input=' + !!inp + ' buttons=' + document.querySelectorAll('main button[data-testid="play-button"]').length + ' main=' + !!document.querySelector('main')));
       return false;
     }
     let busy = false, waiting = null;
@@ -1408,6 +1536,7 @@
         const t0 = Date.now(); let good = false;
         while (Date.now() - t0 < 6000) { await sleep(300); if (playingNow() && (songNow() !== before || !before)) { good = true; break; } }
         if (!good && playingNow()) good = true;          // same song asked again: it's playing
+        if (!good) send('pagelog?m=' + encodeURIComponent('spotify: clicked play but nothing started. button=' + ((document.querySelector('[data-testid="control-button-playpause"]') || {}).getAttribute ? document.querySelector('[data-testid="control-button-playpause"]').getAttribute('aria-label') : 'none') + ' title=' + document.title));
         if (good) send('spok?t=' + encodeURIComponent(songNow()) + '&q=' + encodeURIComponent(r)); else send('spfail?q=' + encodeURIComponent(r));
       } else send('spfail?q=' + encodeURIComponent(r));
       send('nowart?u=&t=');
@@ -1419,9 +1548,16 @@
       try {
         chrome.runtime.sendMessage({ p: 'spcmd', want: true, long: true }, (r) => {
           if (chrome.runtime.lastError || typeof r !== 'string') { setTimeout(poll, 4000); return; }
-          if (r === '__pause' || r === '__play') {      // pause / resume the music only
+          if (r === '__pause' || r === '__play' || r === '__toggle') {      // pause / resume the music only
             const b = document.querySelector('[data-testid="control-button-playpause"]');
-            if (b && (r === '__pause') === playingNow()) b.click();
+            if (b && (r === '__toggle' || (r === '__pause') === playingNow())) b.click();
+            send('pagelog?m=' + encodeURIComponent('spotify: ' + r + (b ? '' : ' - no play button found')));
+          }
+          else if (r === '__next' || r === '__prev') {
+            const b = document.querySelector(r === '__next' ? '[data-testid="control-button-skip-forward"]' : '[data-testid="control-button-skip-back"]');
+            if (b) b.click();
+            send('pagelog?m=' + encodeURIComponent('spotify: ' + r + (b ? '' : ' - button not found')));
+            setTimeout(() => send('nowart?u=&t='), 1500);
           }
           else if (r) { waiting = r; runNext(); }
           poll();          // straight back to waiting (no timers: works even when Spotify is minimized)
@@ -1586,8 +1722,8 @@
   function mouseBar() {
     if (!IS_TOP || !tvWindow() || document.fullscreenElement && document.fullscreenElement.tagName === 'VIDEO') return;
     if (!mbar || !mbar.isConnected) {
-      mbar = document.createElement('div'); mbar.setAttribute('data-tvhub', 'mousebar');
-      mbar.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;display:flex;gap:8px;padding:6px;border-radius:14px;background:rgba(20,21,28,.82);' +
+      mbar = document.createElement('div'); mbar.setAttribute('data-tvhub', 'mousebar'); mbar.setAttribute('data-tvhub-v', chrome.runtime.getManifest().version);
+      mbar.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;gap:8px;padding:6px;border-radius:14px;background:rgba(20,21,28,.82);' +
         'box-shadow:0 6px 24px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(8px);transition:opacity .2s;opacity:0;font:600 14px "Segoe UI",system-ui,sans-serif';
       const mk = (label, path) => {
         const b = document.createElement('button'); b.textContent = label;
@@ -1603,9 +1739,11 @@
     clearTimeout(mbarTimer);
     mbarTimer = setTimeout(() => { if (mbar && !mbar.matches(':hover')) { mbar.style.opacity = '0'; mbar.style.pointerEvents = 'none'; } }, 3000);
   }
+  // only when the mouse goes up to the very top edge (like a full-screen video's bar) - never over the page's own buttons
   window.addEventListener('mousemove', (e) => {
     if (!e.isTrusted || Date.now() - lastKey < 900) return;
-    if (Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0) > 3) mouseBar();
+    if (e.clientY <= 6) mouseBar();
+    else if (mbar && mbar.style.opacity === '1' && e.clientY > 90 && !mbar.matches(':hover')) { clearTimeout(mbarTimer); mbar.style.opacity = '0'; mbar.style.pointerEvents = 'none'; }
   }, true);
 
   // search box selected -> TV Hub keyboard pops up; leaving it -> keyboard goes away
@@ -1625,4 +1763,32 @@
     const t = (e.composedPath && e.composedPath()[0]) || e.target;
     if (isTextInput(t)) send('osk/hide');
   }, true);
+})();
+
+// Jarvis asks Claude for help: Fracture opens his saved Claude chat with a one-time code in the address; this types the message Fracture
+// gives for that code (only Fracture on this PC knows it - a link from anywhere else can't make it send anything) and presses Send
+(() => {
+  if (window !== window.top || location.hostname !== 'claude.ai') return;
+  const m = location.hash.match(/jarvis-msg=([A-Za-z0-9]{16,})/); if (!m) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+  chrome.runtime.sendMessage({ jarvisMsg: m[1] }, (r) => {
+    const text = r && r.t; if (!text) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      if (++tries > 80) { clearInterval(t); return; }
+      const box = document.querySelector('div[contenteditable="true"].ProseMirror, div[contenteditable="true"][role="textbox"], div[contenteditable="true"], textarea');
+      if (!box) return;
+      clearInterval(t);
+      box.focus();
+      if (box.tagName === 'TEXTAREA') { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(box, text); box.dispatchEvent(new Event('input', { bubbles: true })); }
+      else document.execCommand('insertText', false, text);
+      let k = 0;
+      const s = setInterval(() => {
+        k++;
+        const b = document.querySelector('button[aria-label*="send" i]:not([disabled]), button[data-testid*="send" i]:not([disabled])');
+        if (b) { clearInterval(s); b.click(); }
+        else if (k > 20) { clearInterval(s); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })); }
+      }, 500);
+    }, 500);
+  });
 })();

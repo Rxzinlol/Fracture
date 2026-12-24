@@ -81,7 +81,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })();
     return;
   }
+  if (msg.jarvisMsg) { ask("jarvismsg?n=" + encodeURIComponent(msg.jarvisMsg)).then((t) => sendResponse({ t })); return true; }
   if (typeof msg.p !== "string") return;
+  // the pop-up's Close app on a window that isn't one of Fracture's tiles: close that window itself (Fracture closes its own apps)
+  if (msg.p === "appclose" && sender.tab) { const tid = sender.tab.id; setTimeout(() => { try { chrome.tabs.remove(tid); } catch (e) { } }, 400); }
   const req = hubFetch(msg.p, msg.long ? 25000 : 0);
   if (msg.want) {
     req.then(r => (r.status === 200 ? r.text() : "")).then(t => sendResponse(t || "")).catch(() => sendResponse(""));
@@ -143,3 +146,42 @@ chrome.runtime.onInstalled.addListener(async () => {
     for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["content.js"] }).catch(() => {});
   } catch (e) { }
 });
+
+// ===== Email widget for Klyne: the signed-in Gmail's unread feed (read-only - it never opens, sends, marks or deletes anything)
+const unx = (s) => (s || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+const tag = (x, t) => { const m = x.match(new RegExp("<" + t + "[^>]*>([\\s\\S]*?)</" + t + ">")); return m ? unx(m[1]).trim() : ""; };
+async function gmailFeed(acct) {
+  const tries = ["https://mail.google.com/mail/u/" + encodeURIComponent(acct) + "/feed/atom", "https://mail.google.com/mail/feed/atom?authuser=" + encodeURIComponent(acct)];
+  for (let i = 0; i < 5; i++) tries.push("https://mail.google.com/mail/u/" + i + "/feed/atom");
+  let sawLogin = false;
+  for (const u of tries) {
+    try {
+      const r = await fetch(u, { credentials: "include", cache: "no-store" });
+      if (r.status === 401 || r.status === 403) { sawLogin = true; continue; }
+      const x = await r.text();
+      if (!/<feed/.test(x)) { if (/accounts\.google\.com/.test(r.url)) sawLogin = true; continue; }
+      if (tag(x, "title").toLowerCase().indexOf(acct.toLowerCase()) < 0) continue;      // a different signed-in account
+      return x;
+    } catch (e) { }
+  }
+  return sawLogin ? "LOGIN" : "";
+}
+async function gmailTick() {
+  const acct = await ask("mailacct");
+  if (!acct) return;
+  const x = await gmailFeed(acct);
+  if (!x) { try { await hubFetch("extlog?m=" + encodeURIComponent("email: Gmail feed not reachable for that account")); } catch (e) { } return; }
+  if (x === "LOGIN") { try { await hubFetch("gmail?d=" + encodeURIComponent('"LOGIN"')); } catch (e) { } return; }
+  const out = [];
+  const now = new Date();
+  for (const e of (x.match(/<entry>[\s\S]*?<\/entry>/g) || []).slice(0, 8)) {
+    const iss = new Date(tag(e, "issued") || tag(e, "modified"));
+    const today = iss.toDateString() === now.toDateString();
+    const d = isNaN(iss) ? "" : (today ? iss.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : iss.toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+    out.push({ i: tag(e, "id").slice(-40), f: tag((e.match(/<author>[\s\S]*?<\/author>/) || [""])[0], "name").slice(0, 60), s: tag(e, "title").slice(0, 90), p: tag(e, "summary").slice(0, 110), d: d, u: 1 });
+  }
+  if (!out.length) out.push({ i: "none", f: "No new email", s: "You're all caught up", p: "", d: "", u: 0 });
+  try { await hubFetch("gmail?d=" + encodeURIComponent(JSON.stringify(out)), 3000); await hubFetch("extlog?m=" + encodeURIComponent("email: " + out.length + " unread read from Gmail")); } catch (e) { }
+}
+try { chrome.alarms.create("klyne-gmail", { periodInMinutes: 3 }); chrome.alarms.onAlarm.addListener((a) => { if (a.name === "klyne-gmail") gmailTick(); }); } catch (e) { }
+setTimeout(gmailTick, 5000);

@@ -2,7 +2,7 @@
 # SQLite store + local sentence embeddings (all-MiniLM-L6-v2, ONNX, runs on the CPU in ~5 ms per sentence) + keyword (BM25) search.
 # Talks to Fracture over stdin/stdout, one JSON object per line:  {"id": 1, "op": "search", "q": "...", "k": 6}
 # ops: add, search, list, delete, update, stats, cleanup, ping
-# Kinds: fact (about the person), preference, episode (a conversation exchange), summary (summarised older talk),
+# Kinds: fact (about Aaron), preference, episode (a conversation exchange), summary (summarised older talk),
 #        task (what a task did and how it went), lesson (what worked / didn't), self (Jarvis's own personality)
 import sys, os, json, sqlite3, time, math, re, threading
 

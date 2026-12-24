@@ -165,7 +165,7 @@ with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=1280,
         if still >= 13 or long_:                   # ~1 s of quiet: the sentence is over (room for a short pause)
             talking = False; said = 0
             n = len(cur) - still
-            if 5 <= n:                             # at least ~0.4 s of speech
+            if 3 <= n:                             # at least ~0.25 s of speech (a quick "stop" counts)
                 try:
                     with wave.open(CHECK + ".tmp", "wb") as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
