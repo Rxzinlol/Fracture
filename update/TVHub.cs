@@ -10631,8 +10631,8 @@ Write-Output 'FILES OK'
                 using (GraphicsPath lbp = new GraphicsPath())
                 {
                     // the light bars follow the touchpad's sides and curl in under it (same curve as the drawing)
-                    lbp.StartFigure(); lbp.AddBezier(px + 316.32 * sc, py + 48 * sc, px + 309.6 * sc, py + 100 * sc, px + 320.8 * sc, py + 150 * sc, px + 340.96 * sc, py + 182 * sc); lbp.AddBezier(px + 340.96 * sc, py + 182 * sc, px + 352.16 * sc, py + 192 * sc, px + 370.08 * sc, py + 194 * sc, px + 399.2 * sc, py + 194 * sc);
-                    lbp.StartFigure(); lbp.AddBezier(px + 683.68 * sc, py + 48 * sc, px + 690.4 * sc, py + 100 * sc, px + 679.2 * sc, py + 150 * sc, px + 659.04 * sc, py + 182 * sc); lbp.AddBezier(px + 659.04 * sc, py + 182 * sc, px + 647.84 * sc, py + 192 * sc, px + 629.92 * sc, py + 194 * sc, px + 600.8 * sc, py + 194 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 316.32f * sc, py + 48 * sc, px + 309.6f * sc, py + 100 * sc, px + 320.8f * sc, py + 150 * sc, px + 340.96f * sc, py + 182 * sc); lbp.AddBezier(px + 340.96f * sc, py + 182 * sc, px + 352.16f * sc, py + 192 * sc, px + 370.08f * sc, py + 194 * sc, px + 399.2f * sc, py + 194 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 683.68f * sc, py + 48 * sc, px + 690.4f * sc, py + 100 * sc, px + 679.2f * sc, py + 150 * sc, px + 659.04f * sc, py + 182 * sc); lbp.AddBezier(px + 659.04f * sc, py + 182 * sc, px + 647.84f * sc, py + 192 * sc, px + 629.92f * sc, py + 194 * sc, px + 600.8f * sc, py + 194 * sc);
                     using (Pen glow = new Pen(Color.FromArgb(90, a1), Math.Max(6f, 16 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(glow, lbp);
                     using (Pen lb = new Pen(Color.FromArgb(245, a1), Math.Max(2.5f, 7 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(lb, lbp);
                 }
