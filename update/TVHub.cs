@@ -10591,13 +10591,13 @@ Write-Output 'FILES OK'
             }
             else if (kind == "ps5")
             {
-                // the DualSense drawing (white shell, big touchpad, black core)
-                d["LT"] = new float[] { 209, 14, 30 }; d["RT"] = new float[] { 791, 14, 30 }; d["LB"] = new float[] { 175, 40, 26 }; d["RB"] = new float[] { 825, 40, 26 };
-                d["BACK"] = new float[] { 279, 74, 15 }; d["START"] = new float[] { 721, 74, 15 }; d["PS"] = new float[] { 500, 272, 18 };
-                d["VOICE"] = new float[] { 500, 108, 80 }; d["MIC"] = new float[] { 500, 317, 14 };
-                d["L3"] = new float[] { 336, 266, 46 }; d["R3"] = new float[] { 664, 266, 46 };
-                d["U"] = new float[] { 207, 116, 19 }; d["D"] = new float[] { 207, 196, 19 }; d["L"] = new float[] { 162, 156, 19 }; d["R"] = new float[] { 251, 156, 19 };
-                d["Y"] = new float[] { 793, 111, 25 }; d["B"] = new float[] { 844, 156, 25 }; d["A"] = new float[] { 793, 201, 25 }; d["X"] = new float[] { 743, 156, 25 };
+                // the DualSense drawing (traced from a real front view)
+                d["LT"] = new float[] { 190, 14, 28 }; d["RT"] = new float[] { 810, 14, 28 }; d["LB"] = new float[] { 150, 40, 24 }; d["RB"] = new float[] { 850, 40, 24 };
+                d["BACK"] = new float[] { 264, 77, 16 }; d["START"] = new float[] { 736, 77, 16 }; d["PS"] = new float[] { 500, 326, 18 };
+                d["VOICE"] = new float[] { 500, 120, 90 }; d["MIC"] = new float[] { 500, 377, 14 };
+                d["L3"] = new float[] { 340, 321, 56 }; d["R3"] = new float[] { 660, 321, 56 };
+                d["U"] = new float[] { 188, 125, 22 }; d["D"] = new float[] { 188, 231, 22 }; d["L"] = new float[] { 135, 178, 22 }; d["R"] = new float[] { 241, 178, 22 };
+                d["Y"] = new float[] { 810, 110, 31 }; d["B"] = new float[] { 881, 181, 31 }; d["A"] = new float[] { 810, 252, 31 }; d["X"] = new float[] { 739, 181, 31 };
             }
             else
             {
@@ -10631,8 +10631,8 @@ Write-Output 'FILES OK'
                 using (GraphicsPath lbp = new GraphicsPath())
                 {
                     // the light bars follow the touchpad's sides and curl in under it (same curve as the drawing)
-                    lbp.StartFigure(); lbp.AddBezier(px + 316.32f * sc, py + 48 * sc, px + 309.6f * sc, py + 100 * sc, px + 320.8f * sc, py + 150 * sc, px + 340.96f * sc, py + 182 * sc); lbp.AddBezier(px + 340.96f * sc, py + 182 * sc, px + 352.16f * sc, py + 192 * sc, px + 370.08f * sc, py + 194 * sc, px + 399.2f * sc, py + 194 * sc);
-                    lbp.StartFigure(); lbp.AddBezier(px + 683.68f * sc, py + 48 * sc, px + 690.4f * sc, py + 100 * sc, px + 679.2f * sc, py + 150 * sc, px + 659.04f * sc, py + 182 * sc); lbp.AddBezier(px + 659.04f * sc, py + 182 * sc, px + 647.84f * sc, py + 192 * sc, px + 629.92f * sc, py + 194 * sc, px + 600.8f * sc, py + 194 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 296 * sc, py + 30 * sc, px + 292 * sc, py + 90 * sc, px + 300 * sc, py + 160 * sc, px + 314 * sc, py + 204 * sc); lbp.AddBezier(px + 314 * sc, py + 204 * sc, px + 322 * sc, py + 220 * sc, px + 338 * sc, py + 226 * sc, px + 362 * sc, py + 229 * sc);
+                    lbp.StartFigure(); lbp.AddBezier(px + 704 * sc, py + 30 * sc, px + 708 * sc, py + 90 * sc, px + 700 * sc, py + 160 * sc, px + 686 * sc, py + 204 * sc); lbp.AddBezier(px + 686 * sc, py + 204 * sc, px + 678 * sc, py + 220 * sc, px + 662 * sc, py + 226 * sc, px + 638 * sc, py + 229 * sc);
                     using (Pen glow = new Pen(Color.FromArgb(90, a1), Math.Max(6f, 16 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(glow, lbp);
                     using (Pen lb = new Pen(Color.FromArgb(245, a1), Math.Max(2.5f, 7 * sc)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round }) g.DrawPath(lb, lbp);
                 }
@@ -10681,10 +10681,13 @@ Write-Output 'FILES OK'
                         float ax = side == 0 ? colL + W * 0.006f : colR - W * 0.006f, ex = side == 0 ? px - W * 0.012f : px + pw + W * 0.012f;
                         if (kind == "kbm" && side == 0)
                         {
-                            // keyboard keys: outlined in the theme colour instead of lines across the keys
-                            float kr = sp[2] * sc;
-                            using (Pen kp = new Pen(on ? Color.White : Color.FromArgb(200, a1), on ? 3f : 2f))
-                            using (GraphicsPath kpp = Gfx.Round(new RectangleF(sx - kr - 4, sy - sp[2] * sc * 0.75f - 4, kr * 2 + 8, sp[2] * sc * 1.5f + 8), 6)) g.DrawPath(kp, kpp);
+                            // keyboard keys: no boxes drawn on the keyboard - a key only lights up while it's pressed
+                            if (on)
+                            {
+                                float kr = sp[2] * sc;
+                                using (Pen kp = new Pen(Color.FromArgb(230, a1), 3f))
+                                using (GraphicsPath kpp = Gfx.Round(new RectangleF(sx - kr, sy - kr * 0.7f, kr * 2, kr * 1.4f), 6)) g.DrawPath(kp, kpp);
+                            }
                             using (Pen lp = new Pen(Color.FromArgb(on ? 255 : 120, a1), 2f)) g.DrawLine(lp, ax, ly + H * 0.013f, ax + W * 0.02f, ly + H * 0.013f);
                         }
                         else
