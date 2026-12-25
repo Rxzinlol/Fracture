@@ -75,6 +75,16 @@
   label.f input, label.f select, label.f textarea { display:block; width:100%; margin-top:4px; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:15px -apple-system,system-ui,sans-serif; text-transform:none; letter-spacing:0; text-align:left; }
   label.tg { display:flex; gap:10px; align-items:center; margin-top:12px; font-size:15px; }
   label.tg input { width:22px; height:22px; accent-color:var(--blue); }
+  [hidden] { display:none !important; }
+  .btabs { display:flex; gap:6px; overflow-x:auto; margin:10px 0 8px; -webkit-overflow-scrolling:touch; }
+  .btabs button { flex:none; padding:7px 12px; border-radius:16px; border:1px solid var(--line); background:var(--bg); color:var(--dim); font:600 13px -apple-system,system-ui,sans-serif; cursor:pointer; }
+  .btabs button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .blist { max-height:46dvh; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .bi { padding:10px 12px; margin:6px 0; border-radius:12px; background:var(--bg); border:1px solid var(--line); font-size:14px; line-height:1.35; }
+  .bi b { display:block; color:var(--blue2); margin-bottom:2px; } .bi small { color:var(--dim); font-size:11px; }
+  .blog { font:12px ui-monospace,Menlo,monospace; background:#050814; border:1px solid var(--line); border-radius:12px; padding:8px 10px; max-height:46dvh; overflow-y:auto; -webkit-overflow-scrolling:touch; user-select:text; }
+  .blog div { padding:4px 0; border-bottom:1px solid rgba(255,255,255,.05); color:#b9c4e6; word-break:break-word; } .blog div.new { color:#7fe3a8; }
+  .bcount { color:var(--dim); font-size:12px; text-align:center; }
   .btn.small { padding:9px; font-size:14px; margin-top:8px; }
   .shotcard { max-width:min(96vw,1100px); padding:12px; }
   .shotbar { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; } .shotbar .sp { flex:1; } .shotbar span { color:var(--dim); font-size:13px; }
@@ -144,6 +154,7 @@
   <div class="sp"></div>
   <button class="ib" id="screenBtn" title="See and control your PC" aria-label="See and control your PC"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
   <button class="ib" id="voiceBtn" title="Read replies out loud" aria-label="Read replies out loud"><span class="on"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></span><span class="off"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg></span></button>
+  <button class="ib" id="brainBtn" title="Jarvis's brain" aria-label="Jarvis's brain"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5a3 3 0 0 0-3 3 3 3 0 0 0-2.5 4.6A3.2 3.2 0 0 0 5 17a3 3 0 0 0 4.5 3.2V3.5z"/><path d="M14.5 3.5a3 3 0 0 1 3 3 3 3 0 0 1 2.5 4.6A3.2 3.2 0 0 1 19 17a3 3 0 0 1-4.5 3.2V3.5z"/><path d="M9.5 9H7.5M9.5 14H7M14.5 9h2M14.5 14H17"/></svg></button>
   <button class="ib" id="menuBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 </header>
 <div id="log" aria-live="polite"></div>
@@ -185,6 +196,34 @@
     <button class="btn" id="pasteBtn" style="background:var(--line)">📋 Paste link</button>
     <button class="btn" id="teachBtn">Send to Jarvis</button>
     <button class="btn ghost" id="teachClose">Cancel</button>
+  </div>
+</div>
+
+<div class="sheet" id="brain">
+  <div class="card wide">
+    <button class="sx" aria-label="Close" data-close><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <h2>🧠 <span class="bname">Jarvis</span>'s brain</h2>
+    <p class="hint" id="bInfo" style="text-align:center">Loading from your PC…</p>
+    <div class="btabs" id="bTabs">
+      <button data-k="skills" class="on">Skills</button><button data-k="cmds">Commands</button><button data-k="lessons">Lessons</button><button data-k="facts">Facts</button><button data-k="log">Learning log</button><button data-k="add">+ Teach</button>
+    </div>
+    <input class="url" id="bFind" placeholder="Search his brain…" autocomplete="off" style="font-size:15px;padding:10px 12px">
+    <div class="bcount" id="bCount"></div>
+    <div class="blist" id="bList"></div>
+    <div class="blog" id="bLog" hidden></div>
+    <div id="bAdd" hidden>
+      <label class="f">What are you teaching him?<select id="bKind">
+        <option value="skill">A skill (how to do something)</option>
+        <option value="cmd">A command (when I say… do…)</option>
+        <option value="lesson">A lesson (a better way to do things)</option>
+        <option value="fact">Something to remember</option>
+      </select></label>
+      <label class="f" id="bTrigL">Name<input id="bTrig" maxlength="80" autocomplete="off" placeholder="e.g. Clip my Fortnite wins"></label>
+      <label class="f">Details<textarea id="bText" rows="4" maxlength="1500" placeholder="Explain it like you would to a friend"></textarea></label>
+      <div class="err" id="bErr"></div>
+      <button class="btn" id="bSave">Teach him</button>
+      <p class="hint">No passwords or keys - he won't save those.</p>
+    </div>
   </div>
 </div>
 
@@ -252,7 +291,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.8";
+  const APP_VERSION = "1.3.9";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -369,6 +408,8 @@
       else { add("him", m.text); caption(m.text); }
       return;
     }
+    if (m.t === "brain" && m.url) { loadBrain(m.url); return; }
+    if (m.t === "learnlog" && m.text) { brainLog.push({ t: m.text, n: 1 }); if (brainLog.length > 1000) brainLog.shift(); if (bTab === "log") renderBrain(); return; }
     if (m.t === "settings") { showSettings(m); return; }
     if (m.t === "mon") { const nm = parseInt(m.mon || "0", 10) || 0; if (nm !== shotMon) { shotMon = nm; if (viewerOpen()) { buildMons(); startLive(); } } return; }
     if (m.t === "shot") {
@@ -806,6 +847,57 @@
   ["tvOn", "tvOn2"].forEach((id) => ($(id).onclick = () => tvPower(true, $(id))));
   ["tvOff", "tvOff2"].forEach((id) => ($(id).onclick = () => tvPower(false, $(id))));
   // ---------- menu
+  // ===== his brain: every skill, command, lesson and fact; a read-only learning log; teach him more =====
+  let brain = null, brainLog = [], bTab = "skills";
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  async function loadBrain(url) {
+    try {
+      const b = await openBytes(new Uint8Array(await (await fetch(url)).arrayBuffer())); if (!b) return;
+      brain = JSON.parse(new TextDecoder().decode(b));
+      brainLog = (brain.log || []).map((t) => ({ t, n: 0 }));
+      const n = (brain.skills || []).length + (brain.cmds || []).length + (brain.lessons || []).length + (brain.facts || []).length;
+      $("bInfo").textContent = n + " things in his brain · tap + Teach to add more";
+      renderBrain();
+    } catch (e) { $("bInfo").textContent = "Couldn't load his brain - try again"; }
+  }
+  function renderBrain() {
+    const q = $("bFind").value.trim().toLowerCase(), isLog = bTab === "log", isAdd = bTab === "add";
+    $("bList").hidden = isLog || isAdd; $("bLog").hidden = !isLog; $("bAdd").hidden = !isAdd; $("bFind").hidden = isAdd;
+    if (isAdd) { $("bCount").textContent = ""; return; }
+    if (isLog) {
+      const rows = brainLog.filter((r) => !q || r.t.toLowerCase().includes(q));
+      $("bCount").textContent = rows.length ? rows.length + " entries · newest at the bottom" : "";
+      const atEnd = $("bLog").scrollTop + $("bLog").clientHeight >= $("bLog").scrollHeight - 30;
+      $("bLog").innerHTML = rows.length ? rows.map((r) => '<div' + (r.n ? ' class="new"' : "") + ">" + esc(r.t) + "</div>").join("") : '<div>Nothing yet - everything he learns from now on shows up here live.</div>';
+      if (atEnd || !q) $("bLog").scrollTop = $("bLog").scrollHeight;
+      return;
+    }
+    if (!brain) { $("bList").innerHTML = ""; $("bCount").textContent = ""; return; }
+    let items = [];
+    if (bTab === "skills") { items = (brain.skills || []).map((x) => ({ h: x.n + (x.mine ? " · yours" : ""), d: x.d })); (brain.devices || []).forEach((d) => items.push({ h: d + " · device he connected", d: "He can control this himself" })); }
+    if (bTab === "cmds") items = (brain.cmds || []).map((x) => ({ h: '"' + x.n + '"', d: x.d }));
+    if (bTab === "lessons") items = (brain.lessons || []).map((x) => ({ d: x.d, w: x.w }));
+    if (bTab === "facts") items = (brain.facts || []).map((x) => ({ d: x.d, w: x.w + (x.k === "preference" ? " · preference" : "") }));
+    if (q) items = items.filter((x) => ((x.h || "") + " " + x.d).toLowerCase().includes(q));
+    $("bCount").textContent = items.length + (items.length === 1 ? " item" : " items");
+    $("bList").innerHTML = items.length ? items.map((x) => '<div class="bi">' + (x.h ? "<b>" + esc(x.h) + "</b>" : "") + esc(x.d) + (x.w ? "<br><small>" + esc(x.w) + "</small>" : "") + "</div>").join("") : '<p class="hint" style="text-align:center">Nothing here yet.</p>';
+  }
+  $("bTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; bTab = b.dataset.k; document.querySelectorAll("#bTabs button").forEach((x) => x.classList.toggle("on", x === b)); renderBrain(); };
+  $("bFind").oninput = renderBrain;
+  $("bKind").onchange = () => { const k = $("bKind").value; $("bTrigL").hidden = !(k === "skill" || k === "cmd"); $("bTrig").placeholder = k === "cmd" ? 'What you\'ll say, e.g. "gaming time"' : "e.g. Clip my Fortnite wins"; $("bText").placeholder = k === "cmd" ? "What he should do, e.g. open Fortnite, lights purple, Discord on the second monitor" : "Explain it like you would to a friend"; };
+  $("bSave").onclick = async () => {
+    const k = $("bKind").value, text = $("bText").value.trim(), trig = $("bTrig").value.trim();
+    $("bErr").textContent = "";
+    if (text.length < 3) { $("bErr").textContent = "Tell him a bit more"; return; }
+    if (k === "cmd" && trig.length < 2) { $("bErr").textContent = "Add what you'll say"; return; }
+    if (/password|passcode|api key|\bsk-|private key/i.test(text + " " + trig)) { $("bErr").textContent = "No passwords or keys"; return; }
+    $("bSave").disabled = true;
+    const ok = await sendRetry({ t: "brainadd", kind: k, text, trig });
+    $("bSave").disabled = false;
+    if (!ok) { $("bErr").textContent = "Couldn't reach your PC - try again"; return; }
+    $("bText").value = ""; $("bTrig").value = ""; $("bInfo").textContent = "Sent - he's saving it…";
+  };
+  $("brainBtn").onclick = () => { document.querySelectorAll(".bname").forEach((e) => (e.textContent = $("name").textContent || "Jarvis")); $("brain").classList.add("show"); renderBrain(); sendRetry({ t: "brain" }); };
   $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
   $("menuClose").onclick = () => $("menu").classList.remove("show");
   $("resync").onclick = async () => { $("menu").classList.remove("show"); listen(); try { await send({ t: "sync" }); } catch (e) {} };

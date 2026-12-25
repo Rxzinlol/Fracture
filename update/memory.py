@@ -2,7 +2,7 @@
 # SQLite store + local sentence embeddings (all-MiniLM-L6-v2, ONNX, runs on the CPU in ~5 ms per sentence) + keyword (BM25) search.
 # Talks to Fracture over stdin/stdout, one JSON object per line:  {"id": 1, "op": "search", "q": "...", "k": 6}
 # ops: add, search, list, delete, update, stats, cleanup, ping
-# Kinds: fact (about Aaron), preference, episode (a conversation exchange), summary (summarised older talk),
+# Kinds: fact (about the person), preference, episode (a conversation exchange), summary (summarised older talk),
 #        task (what a task did and how it went), lesson (what worked / didn't), self (Jarvis's own personality)
 import sys, os, json, sqlite3, time, math, re, threading
 
@@ -210,15 +210,13 @@ def op_stats(req):
     return {"ok": True, "counts": {k: c for k, c in rs}, "semantic": emb_ready}
 
 def op_cleanup(req):
-    # episodes: keep the newest 3000 and anything used recently; inactive rows older than 30 days are removed for good
+    # Jarvis keeps everything he's ever been told or taught: nothing is trimmed by age or count.
+    # Only rows he was told to forget (active=0) are removed for good, 30 days later.
     now = time.time()
     with lock:
         con.execute("DELETE FROM mem WHERE active=0 AND updated < ?", (now - 30 * 86400,))
-        ids = [r[0] for r in con.execute("SELECT id FROM mem WHERE kind='episode' AND active=1 ORDER BY updated DESC").fetchall()]
-        old = ids[3000:]
-        if old: con.executemany("UPDATE mem SET active=0 WHERE id=?", [(i,) for i in old])
         con.commit()
-    return {"ok": True, "trimmed": len(old)}
+    return {"ok": True, "trimmed": 0}
 
 OPS = {"add": op_add, "search": op_search, "list": op_list, "delete": op_delete, "update": op_update, "stats": op_stats, "cleanup": op_cleanup,
        "ping": lambda r: {"ok": True, "semantic": emb_ready}}

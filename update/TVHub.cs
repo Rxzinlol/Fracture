@@ -179,6 +179,16 @@ namespace TVHub
         {
             try { if (path == null) return; lock (lk) File.AppendAllText(path, DateTime.Now.ToString("s") + "  " + s + "\r\n"); }
             catch (Exception) { }
+            try { if (s != null && LearnRx.IsMatch(s)) Learned(s); } catch (Exception) { }
+        }
+        // everything Jarvis learns or is taught also goes in learning-log.txt (kept forever) and live to the phone's Brain page
+        static readonly Regex LearnRx = new Regex("^(memory: \\+ (?!episode)|lesson learned|lesson \\(|taught:|study:|cloud study|skills: |skill added|learned from|watch and learn|brain: )", RegexOptions.IgnoreCase);
+        public static Action<string> OnLearn;
+        static void Learned(string s)
+        {
+            string line = DateTime.Now.ToString("yyyy-MM-dd h:mm tt") + "  " + s.Replace("\r", " ").Replace("\n", " ");
+            lock (lk) File.AppendAllText(Path.Combine(Dir, "learning-log.txt"), line + "\r\n");
+            Action<string> a = OnLearn; if (a != null) a(line);
         }
     }
 
@@ -6461,7 +6471,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.3.4";
+        public const string Version = "1.3.5";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -14916,6 +14926,31 @@ Write-Output 'FILES OK'
         // switch the TV to HDMI n by opening that input directly (HDMI 1 = the first HDMI passthrough input the TV lists).
         // If the TV just turned on, it waits a few seconds first: the clean home screen comes up on power-on and would cover it.
         static int tvOnAt = -100000;
+        void TvCasting(Match cm)
+        {
+            string on = cm.Groups[1].Success ? cm.Groups[1].Value : cm.Groups[4].Success ? cm.Groups[4].Value : cm.Groups[5].Value;
+            string what = (cm.Groups[2].Success ? cm.Groups[2].Value : cm.Groups[3].Success ? cm.Groups[3].Value : cm.Groups[6].Value).ToLowerInvariant();
+            bool turnOn = on.ToLowerInvariant() == "on" || on.ToLowerInvariant() == "enable";
+            bool air = what.Contains("air") || what.Contains("mirror");
+            string[] pk = air ? new string[] { "com.mediatek.airplaydaemon", "com.mediatek.AirplayAPK", "com.tcl.airplay2" } : new string[] { "com.google.android.apps.mediashell" };
+            string name = air ? "AirPlay" : "Chromecast";
+            new Thread(delegate()
+            {
+                if (!TvEye.Ready) { SayUi("I can't reach the TV right now - it might be asleep"); return; }
+                int ok = 0;
+                foreach (string p in pk)
+                {
+                    string r = TvEye.Shell((turnOn ? "pm enable " : "pm disable-user --user 0 ") + p, 10000) ?? "";
+                    if (r.Contains(turnOn ? "enabled" : "disabled")) ok++;
+                }
+                Log.Write("tv casting: " + name + (turnOn ? " on" : " off") + " (" + ok + "/" + pk.Length + ")");
+                if (ok == pk.Length) SayUi(name + (turnOn ? " is back on - you can cast to the TV" : " is off - the TV's a little lighter now"));
+                else SayUi("I couldn't fully switch " + name + (turnOn ? " on" : " off") + " - check the log");
+            }) { IsBackground = true }.Start();
+        }
+
+        void SayUi(string t) { try { BeginInvoke(new Action(delegate { Say(t); })); } catch (Exception) { } }
+
         bool TvSwitchHdmi(int n)
         {
             try
@@ -17098,7 +17133,78 @@ Write-Output 'FILES OK'
             if (phoneHooked) return; phoneHooked = true;
             PhoneLink.OnMsg = delegate(string json) { try { BeginInvoke(new Action(delegate { PhoneEvent(json); })); } catch (Exception) { } };
             PhoneLink.Start(); TvHomeGuard();
+            Log.OnLearn = delegate(string l) { if (PhoneLink.Paired && !l.Contains("brain: ")) PhoneLink.Send(JarvisFriends.Json("t", "learnlog", "text", l)); };
             KeepAwake();
+        }
+        // ===== Jarvis's brain on the phone: every skill, taught command, lesson and fact, plus the learning log; he can add more =====
+        static string BJ(string v) { return "\"" + (v ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", " ").Replace("\n", " ").Replace("\t", " ") + "\""; }
+        void PhoneBrain()
+        {
+            try
+            {
+                StringBuilder b = new StringBuilder("{\"skills\":[");
+                bool first = true;
+                try
+                {
+                    if (Directory.Exists(Skills.Dir))
+                        foreach (string d in Directory.GetDirectories(Skills.Dir))
+                        {
+                            string f = Path.Combine(d, "SKILL.md"); if (!File.Exists(f)) continue;
+                            string md = File.ReadAllText(f); Match dm = Regex.Match(md, "^description:\\s*(.+)$", RegexOptions.Multiline);
+                            b.Append(first ? "" : ",").Append("{\"n\":").Append(BJ(Path.GetFileName(d).Replace("-", " "))).Append(",\"d\":").Append(BJ(dm.Success ? dm.Groups[1].Value.Trim().Trim('"') : "")).Append(",\"mine\":").Append(md.Contains("added-by: phone") ? "1" : "0").Append("}");
+                            first = false;
+                        }
+                }
+                catch (Exception) { }
+                b.Append("],\"cmds\":["); first = true;
+                foreach (KeyValuePair<string, string> kv in Taught.All()) { b.Append(first ? "" : ",").Append("{\"n\":").Append(BJ(kv.Key)).Append(",\"d\":").Append(BJ(kv.Value)).Append("}"); first = false; }
+                b.Append("],\"devices\":["); first = true;
+                foreach (string dv in Devices.All()) { b.Append(first ? "" : ",").Append(BJ(dv)); first = false; }
+                Action<string, string> mem = delegate(string key, string kinds)
+                {
+                    b.Append("],\"" + key + "\":["); bool f2 = true;
+                    foreach (Memory.Item it in Memory.List(kinds, 2000)) { b.Append(f2 ? "" : ",").Append("{\"d\":").Append(BJ(it.Text)).Append(",\"w\":").Append(BJ(it.When)).Append(",\"k\":").Append(BJ(it.Kind)).Append("}"); f2 = false; }
+                };
+                mem("lessons", "lesson"); mem("facts", "fact,preference");
+                b.Append("],\"log\":["); first = true;
+                List<string> lg = VoiceAi.Lines(Path.Combine(Log.Dir, "learning-log.txt"));
+                for (int i = Math.Max(0, lg.Count - 400); i < lg.Count; i++) { b.Append(first ? "" : ",").Append(BJ(lg[i])); first = false; }
+                b.Append("]}");
+                string url = PhoneLink.Upload(Encoding.UTF8.GetBytes(b.ToString()));
+                if (url != null) PhoneLink.Send(JarvisFriends.Json("t", "brain", "url", url));
+                else PhoneReply("say", "I couldn't send my brain to your phone right now - try again in a minute");
+                Log.Write("phone: sent the brain page");
+            }
+            catch (Exception ex) { Log.Write("phone brain: " + ex.Message); }
+        }
+        void BrainAdd(string kind, string text, string trig)
+        {
+            text = (text ?? "").Trim(); trig = (trig ?? "").Trim();
+            if (text.Length < 3 || text.Length > 1500 || Regex.IsMatch(text + " " + trig, "(?i)password|passcode|api key|\\bsk-|private key|pin code|social security")) { PhoneReply("say", "I can't save that one - nothing with passwords or keys goes in my brain"); return; }
+            if (kind == "cmd")
+            {
+                if (trig.Length < 2) { PhoneReply("say", "Give the command a phrase to say"); return; }
+                Taught.Add(trig, text); Log.Write("brain: taught from the phone - \"" + trig + "\" = " + text);
+                PhoneReply("say", "Got it. When you say \"" + trig + "\", I'll " + text);
+            }
+            else if (kind == "skill")
+            {
+                string name = Regex.Replace((trig.Length > 0 ? trig : text.Split('.')[0]).ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
+                if (name.Length > 40) name = name.Substring(0, 40).Trim('-');
+                if (name.Length < 2) { PhoneReply("say", "Give the skill a name"); return; }
+                string dir = Path.Combine(Skills.Dir, name); Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "SKILL.md"), "---\nname: " + name + "\ndescription: " + text.Replace("\n", " ") + "\nadded-by: phone\n---\n\n# " + (trig.Length > 0 ? trig : name) + "\n\n" + text + "\n");
+                Memory.AddLater("lesson", "Skill \"" + name.Replace("-", " ") + "\": " + text);
+                Log.Write("brain: skill added from the phone - " + name.Replace("-", " ") + ": " + text);
+                PhoneReply("say", "New skill saved: " + name.Replace("-", " ") + ". I'll use it whenever it fits");
+            }
+            else
+            {
+                string st = Memory.Add(kind == "lesson" ? "lesson" : "fact", text);
+                Log.Write("brain: " + (kind == "lesson" ? "lesson" : "fact") + " added from the phone (" + st + ") - " + text);
+                PhoneReply("say", st == "offline" ? "My memory isn't running right now - try again in a minute" : st == "same" || st == "duplicate" ? "I already knew that one" : "Saved. I'll remember that");
+            }
+            PhoneBrain();
         }
         void PhoneReply(string kind, string text) { PhoneLink.Send(JarvisFriends.Json("t", kind, "text", text, "name", Bot.Name)); }
         // spoken replies on the phone: the text goes right away, his real voice follows a moment later
@@ -17131,6 +17237,8 @@ Write-Output 'FILES OK'
                 return;
             }
             if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
+            if (t == "brain") { new Thread(delegate() { PhoneBrain(); }) { IsBackground = true }.Start(); return; }
+            if (t == "brainadd") { string bk = VoiceAi.Field(json, "kind"), bt = VoiceAi.Field(json, "text"), bw = VoiceAi.Field(json, "trig"); new Thread(delegate() { BrainAdd(bk, bt, bw); }) { IsBackground = true }.Start(); return; }
             if (t == "getset") { PhoneSettings(); return; }
             if (t == "set") { PhoneSet(VoiceAi.Field(json, "key"), VoiceAi.Field(json, "val")); return; }
             if (t == "screen")
@@ -20370,6 +20478,15 @@ Write-Output 'FILES OK'
             // fixing the phone app / website: "fix the app, the mic button doesn't work", "publish the app fix"
             if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please )?publish (?:the )?(?:app|phone app|website|site) (?:fix|update|changes?)\\b")) { AppPublish(); return; }
             if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please |can you |could you )?(?:fix|repair) (?:the |my )?(?:phone app|jarvis app|klyne app|app|website|site)\\b|^(?:there'?s|i found) a (?:bug|problem|issue) (?:in|on|with) (?:the |my )?(?:phone )?app")) { AppFix(text); return; }
+            // "put my TV on my PC", "I want my TV on my computer", "show my PC on the TV", "switch the TV to the PC": straight to the PC's HDMI, no AI round trip
+            if (!Regex.IsMatch(text, "(?i)\\b(off|back to (?:my |the )?monitor|monitor back)\\b") &&
+                Regex.IsMatch(text, "(?i)\\b(?:tv|television|tv'?s (?:hdmi|input))\\b.{0,25}\\b(?:on|to|onto|over to|into)\\s+(?:the |my )?(?:pc|computer|desktop|gaming pc)\\b|\\b(?:pc|computer|desktop|gaming pc)\\b.{0,12}\\b(?:on|onto|up on|to)\\s+(?:the |my )?(?:tv|television|big screen)\\b|\\b(?:hdmi|input) (?:to|for) (?:the |my )?(?:pc|computer)\\b"))
+            { Log.Write("voice: PC on the TV (fast path)"); PcOnTv(true); return; }
+            // casting on the TV: "turn on chromecast", "turn off airplay", "turn casting back on"
+            {
+                Match cm = Regex.Match(text, "(?i)\\b(?:turn|switch|put) (on|off) (?:the |my )?(?:tv'?s? )?(chromecast|casting|cast|airplay|screen mirroring)\\b|\\b(?:turn|switch) (?:the |my )?(?:tv'?s? )?(chromecast|casting|cast|airplay|screen mirroring) (?:back )?(on|off)\\b|\\b(enable|disable) (?:the |my )?(chromecast|casting|airplay)\\b");
+                if (cm.Success) { TvCasting(cm); return; }
+            }
             // remember EVERYTHING he says, even commands handled without the AI (lights, music, "you're stupid"...), so the next reply knows
             if (!text.StartsWith("__"))
             {
@@ -22588,9 +22705,23 @@ Write-Output 'FILES OK'
                     }
                     catch (Exception) { }
                     try { TvNightlyRestart(); } catch (Exception) { }
-                    Thread.Sleep(15000);
+                    // in between, every 3 s: when he opens a different app, the one he was in is fully closed so it can't slow the TV
+                    for (int k = 0; k < 5; k++) { Thread.Sleep(3000); try { TvCloseLastApp(); } catch (Exception) { } }
                 }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+        }
+        string tvLastApp = "";
+        static readonly Regex TvKeepApps = new Regex("^(com\\.spotify\\.tv\\.android|com\\.gathin\\.tvhome|com\\.google\\.android\\.apps\\.tv\\.launcherx|com\\.tcl\\.tv|com\\.tcl\\.tvinput|com\\.android\\.systemui|com\\.google\\.android\\.inputmethod\\.latin|com\\.google\\.android\\.tungsten\\.setupwraith|android)$");
+        void TvCloseLastApp()
+        {
+            if (!TvEye.Installed || gameMode || Settings.Get("tvcloseapps", "on") == "off" || !TvEye.Ready || hasClean != 1) return;
+            string app = (TvEye.FrontApp() ?? "").Trim();
+            if (app == "" || app == "com.gathin.tvhome" || app == "com.google.android.apps.tv.launcherx" || app == "com.android.systemui") return;   // Home in between doesn't count
+            if (app == tvLastApp) return;
+            string prev = tvLastApp; tvLastApp = app;
+            if (prev == "" || TvKeepApps.IsMatch(prev) || !Regex.IsMatch(prev, "^[\\w.]+$")) return;
+            TvEye.Shell("am force-stop " + prev, 8000);
+            Log.Write("tv: opened " + app + " - fully closed " + prev + " so it doesn't slow the TV");
         }
         // A real restart (not standby) clears the TV's memory - TCL and Google both recommend it when a TV gets slow, and
         // turning it "off" with the remote is only standby. Once a night between 5 and 6 AM, while the screen is off,
@@ -26139,7 +26270,7 @@ Write-Output 'FILES OK'
         static readonly Regex JobRx = new Regex("(?i)interview|job offer|offer letter|your application|application (status|update|received)|schedul(e|ing) (a|your) (call|chat|meeting)|hiring|recruit|next steps|phone screen|onboarding|start date|assessment");
         void MailData(string json)
         {
-            if (json == "\"LOGIN\"") { if (!mailLogin) Log.Write("email widget: Gmail needs a sign-in"); mailLogin = true; Settings.Set("mailstatus", "NOT connected - Gmail needs a sign-in in Chrome (say: sign in to my email)"); widgets.Redraw(); return; }
+            if (json == "\"LOGIN\"") { if (!mailLogin) Log.Write("email widget: Gmail needs a sign-in"); mailLogin = true; Settings.Set("mailstatus", "NOT connected - Gmail needs a sign-in in Chrome (say: sign in to my email)"); if (widgets != null) widgets.Redraw(); return; }
             List<string[]> l = new List<string[]>();
             foreach (Match m in Regex.Matches(json ?? "", "\\{\"i\":\"((?:[^\"\\\\]|\\\\.)*)\",\"f\":\"((?:[^\"\\\\]|\\\\.)*)\",\"s\":\"((?:[^\"\\\\]|\\\\.)*)\",\"p\":\"((?:[^\"\\\\]|\\\\.)*)\",\"d\":\"((?:[^\"\\\\]|\\\\.)*)\",\"u\":(0|1)\\}"))
             {
@@ -26162,7 +26293,7 @@ Write-Output 'FILES OK'
                 }
             }
             mailFirst = false;
-            mailItems = l; widgets.Redraw();
+            mailItems = l; if (widgets != null) widgets.Redraw();
             int unr = 0; foreach (string[] e in l) if (e[3] == "1") unr++;
             Settings.Set("mailstatus", "the email widget reads the signed-in Gmail's unread mail (read-only): " + unr + " unread right now, checked " + DateTime.Now.ToString("h:mm tt"));
         }
