@@ -120,6 +120,7 @@
   .row2 { display:flex; gap:10px; } .row2 .btn { flex:1; }
   .tvpw { display:none; position:absolute; top:10px; left:50%; transform:translateX(-50%); gap:8px; z-index:2; }
   .viewer.tvmode .tvpw { display:flex; }
+  .tvpw button:disabled, .row2 .btn:disabled { opacity:.6; }
   .tvpw button { border:1px solid var(--line); background:rgba(10,14,30,.8); color:#fff; font:600 13px -apple-system,system-ui,sans-serif; padding:8px 14px; border-radius:12px; cursor:pointer; }
   .kb { display:none; padding:0 12px 12px; } .kb.show { display:block; }
   .keys { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
@@ -251,7 +252,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.7";
+  const APP_VERSION = "1.3.8";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -791,9 +792,19 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll("#teach.show, #menu.show").forEach((x) => x.classList.remove("show")); });
 
   // TV power: the same as asking Jarvis "turn on the TV" / "turn off the TV"
-  const tvPower = (on) => { const t = on ? "Turn on the TV" : "Turn off the TV"; $("menu").classList.remove("show"); sendText(t); };
-  $("tvOn").onclick = () => tvPower(true); $("tvOff").onclick = () => tvPower(false);
-  $("tvOn2").onclick = () => { tvPower(true); flashHint("Turning the TV on…"); }; $("tvOff2").onclick = () => { tvPower(false); flashHint("Turning the TV off…"); };
+  // TV power: goes straight to the TV (no waiting on the AI); the buttons show it's working and Jarvis confirms in a line
+  async function tvPower(on, btn) {
+    const all = ["tvOn", "tvOff", "tvOn2", "tvOff2"].map($);
+    all.forEach((b) => (b.disabled = true)); const old = btn.textContent; btn.textContent = on ? "Turning on…" : "Turning off…";
+    if (viewerOpen()) flashHint(on ? "Turning the TV on…" : "Turning the TV off…");
+    const ok = await sendRetry({ t: "tv", do: on ? "on" : "off", spk: speak ? "1" : "0" });
+    if (!ok) add("pc", "Couldn't reach your PC.", true);
+    // the TV view refreshes right away so you see it come on or go dark
+    if (viewerOpen() && shotMon === 99) setTimeout(startLive, on ? 4000 : 1500);
+    setTimeout(() => { btn.textContent = old; all.forEach((b) => (b.disabled = false)); }, 2500);
+  }
+  ["tvOn", "tvOn2"].forEach((id) => ($(id).onclick = () => tvPower(true, $(id))));
+  ["tvOff", "tvOff2"].forEach((id) => ($(id).onclick = () => tvPower(false, $(id))));
   // ---------- menu
   $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
   $("menuClose").onclick = () => $("menu").classList.remove("show");

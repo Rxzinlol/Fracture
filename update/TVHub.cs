@@ -17065,6 +17065,16 @@ Write-Output 'FILES OK'
                 }) { IsBackground = true }.Start();
                 return;
             }
+            // the TV power buttons: straight to the TV, no AI in between (instant, and works even when the AI is busy)
+            if (t == "tv")
+            {
+                string d = VoiceAi.Field(json, "do"); if (d != "on" && d != "off") return;
+                Log.Write("phone: tv " + d);
+                phoneSpeak = VoiceAi.Field(json, "spk") == "1"; phoneUntil = Environment.TickCount + 120000; VoiceAi.PhoneUntil = phoneUntil;
+                tvAt = Environment.TickCount; VoiceAi.LastDevice = "tv";
+                TvControl(d, "");
+                return;
+            }
             if (t != "msg" && t != "learn") return;
             phoneSpeak = VoiceAi.Field(json, "spk") == "1";
             if (gameMode || GameStillRunning()) { PhoneReply("say", "You're in a game on the PC right now, so I'm not touching anything until it's over. Text me again after"); return; }
@@ -20240,6 +20250,9 @@ Write-Output 'FILES OK'
             lastHeard = text;
             Log.Write("voice command: " + text);
             if (!phoneCmd) PhoneMirror("me", text);
+            // fixing the phone app / website: "fix the app, the mic button doesn't work", "publish the app fix"
+            if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please )?publish (?:the )?(?:app|phone app|website|site) (?:fix|update|changes?)\\b")) { AppPublish(); return; }
+            if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please |can you |could you )?(?:fix|repair) (?:the |my )?(?:phone app|jarvis app|klyne app|app|website|site)\\b|^(?:there'?s|i found) a (?:bug|problem|issue) (?:in|on|with) (?:the |my )?(?:phone )?app")) { AppFix(text); return; }
             // remember EVERYTHING he says, even commands handled without the AI (lights, music, "you're stupid"...), so the next reply knows
             if (!text.StartsWith("__"))
             {
@@ -22370,6 +22383,64 @@ Write-Output 'FILES OK'
             ClaudeHelpQuiet(task);
             if (sayIt) Say("Got it. I'm having Claude fix that in the background - I'll tell you when it's done");
             return true;
+        }
+        // ===== FIXING THE PHONE APP / WEBSITE (only for Aaron): Claude fixes it in a copy of the Klyne repo on this PC,
+        // nothing goes live until he says "publish the app fix"
+        string AppRepo { get { return Path.Combine(Log.Dir, "klyne-repo"); } }
+        static string Git(string dir, string args, int ms)
+        {
+            try
+            {
+                ProcessStartInfo si = new ProcessStartInfo("git", args); si.WorkingDirectory = dir; si.UseShellExecute = false; si.CreateNoWindow = true;
+                si.RedirectStandardOutput = true; si.RedirectStandardError = true;
+                using (Process p = Process.Start(si))
+                {
+                    string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(ms)) { try { p.Kill(); } catch (Exception) { } }
+                    return (p.HasExited ? "exit=" + p.ExitCode + " " : "timeout ") + o;
+                }
+            }
+            catch (Exception ex) { return "ERR " + ex.Message; }
+        }
+        void AppFix(string problem)
+        {
+            if (gameMode) { Say("A game's running - I'll fix the app after"); return; }
+            if (claudeBusy) { Say("Claude's already working on something - ask me again in a bit"); return; }
+            Say("Got it. I'm having Claude fix the app in the background. Nothing goes live until you tell me to publish it");
+            new Thread(delegate()
+            {
+                string repo = AppRepo, r;
+                if (!Directory.Exists(Path.Combine(repo, ".git"))) r = Git(Log.Dir, "clone https://github.com/Rxzinlol/Klyne.git klyne-repo", 300000);
+                else { Git(repo, "checkout -- .", 30000); r = Git(repo, "pull --ff-only", 120000); }
+                Log.Write("app fix: repo - " + r.Replace("\n", " ").Trim());
+                if (!Directory.Exists(Path.Combine(repo, ".git"))) { Post(delegate { Say("I couldn't get a copy of the app's code - is the internet working?"); }); return; }
+                string sd = Path.Combine(Log.Dir, "selffix"); Directory.CreateDirectory(sd);
+                string task = "Fix a problem in the Klyne PHONE APP or WEBSITE. " + Me.Name + " said: \"" + problem + "\". " +
+                    "The code is in the git repo " + repo + ": the phone app is jarvis\\index.html (one file: HTML, CSS and JavaScript), the sales website is index.html. " +
+                    "The phone app talks to the PC through an encrypted relay; the PC side is " + Path.Combine(Application.StartupPath, "TVHub.cs") + " (read it if you need to know what a message does, but DON'T change it - this job is only the app/website). " +
+                    "Keep the change small and don't touch anything unrelated. Never weaken the encryption, never add trackers, ads or third-party scripts, never put personal data in the files. " +
+                    "In jarvis\\index.html bump APP_VERSION by 0.0.1 so phones update. If node is installed, check the script parses. " +
+                    "Then commit with a short message (git add -A; git commit). DO NOT PUSH - " + Me.Name + " approves publishing himself. " +
+                    "If it isn't a code problem, change nothing and say so. " +
+                    "LAST STEP: write 1-2 short spoken sentences (what was wrong, what you changed) into " + Path.Combine(sd, "claude-result.txt") + " and make them your final reply.";
+                Log.Write("app fix: " + problem);
+                Post(delegate { ClaudeHelpQuiet(task); });
+            }) { IsBackground = true }.Start();
+        }
+        void AppPublish()
+        {
+            string repo = AppRepo;
+            if (!Directory.Exists(Path.Combine(repo, ".git"))) { Say("There's no app fix waiting to be published"); return; }
+            new Thread(delegate()
+            {
+                string ahead = Git(repo, "rev-list --count origin/main..HEAD", 20000);
+                Match n = Regex.Match(ahead, "exit=0\\s+(\\d+)");
+                if (!n.Success || n.Groups[1].Value == "0") { Post(delegate { Say("There's no app fix waiting to be published"); }); return; }
+                string r = Git(repo, "push origin HEAD:main", 120000);
+                Log.Write("app fix: publish - " + r.Replace("\n", " ").Trim());
+                bool ok = r.StartsWith("exit=0");
+                Post(delegate { Say(ok ? "Published. Phones get the fix the next time the app opens" : "I couldn't publish it - GitHub needs you to sign in once on this PC. Open a terminal and run git push in the klyne-repo folder, or ask Claude to help"); });
+            }) { IsBackground = true }.Start();
         }
         // ClaudeHelp without its own announcement
         void ClaudeHelpQuiet(string task) { quietClaude = true; ClaudeHelp(task, "auto"); }
