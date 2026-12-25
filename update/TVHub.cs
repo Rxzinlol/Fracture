@@ -17267,7 +17267,7 @@ Write-Output 'FILES OK'
 
         // ===== LIVE SCREEN: the PC keeps sending pictures by itself while the phone watches, so the phone only
         // talks to the relay for taps (asking for every picture used up the phone's relay allowance and taps got dropped)
-        volatile int liveMon = 0, liveW = 1024, liveQ = 45, liveUntil = 0; volatile bool liveRunning = false, liveNow = false;
+        volatile int liveMon = 0, liveW = 1024, liveQ = 45, liveUntil = 0; volatile bool liveRunning = false, liveNow = false, tvOffSaid = false;
         void LiveStart(int mon, int w, int q)
         {
             liveMon = mon; liveW = w; liveQ = q; liveUntil = Environment.TickCount + 90000; liveNow = true;   // the phone says "still watching" every 30 s
@@ -17286,10 +17286,17 @@ Write-Output 'FILES OK'
                         try
                         {
                             Rectangle[] all = OrderedScreens(); int m = liveMon;
-                            Rectangle b = m >= 0 && m < all.Length ? all[m] : scr;
-                            byte[] jpg = ShotJpg(b, liveW, liveQ);
+                            byte[] jpg;
+                            if (m == 99)
+                            {
+                                // the TV's screen (over the network, view only); black inside apps that block screenshots
+                                string b64 = TvEye.ShotJpeg();
+                                if (b64 == null) { if (!tvOffSaid) { tvOffSaid = true; PhoneReply("say", "I can't reach the TV right now - it might be off. Ask me to turn on the TV"); } Thread.Sleep(6000); continue; }
+                                tvOffSaid = false; jpg = Convert.FromBase64String(b64);
+                            }
+                            else { Rectangle b = m >= 0 && m < all.Length ? all[m] : scr; jpg = ShotJpg(b, liveW, liveQ); }
                             string url = PhoneLink.Upload(jpg);
-                            if (url != null) { PhoneLink.Send(JarvisFriends.Json("t", "shot", "url", url, "mon", m.ToString(), "mons", all.Length.ToString(), "live", "1")); gap = 2500; }
+                            if (url != null) { PhoneLink.Send(JarvisFriends.Json("t", "shot", "url", url, "mon", m.ToString(), "mons", all.Length.ToString(), "live", "1", "tv", TvEye.Installed ? "1" : "0")); gap = m == 99 ? 3000 : 2500; }
                             else gap = Math.Min(10000, gap + 2500);        // the relay is busy: slow down instead of failing
                         }
                         catch (Exception ex) { Log.Write("phone: live screen - " + ex.Message); gap = Math.Min(10000, gap + 2500); }
@@ -17332,6 +17339,7 @@ Write-Output 'FILES OK'
         {
             string act = VoiceAi.Field(json, "do");
             int mon; int.TryParse(VoiceAi.Field(json, "mon"), out mon);
+            if (mon == 99) return;                 // the TV view is look-only
             Rectangle[] all = OrderedScreens(); Rectangle b = mon >= 0 && mon < all.Length ? all[mon] : scr;
             double fx, fy;
             bool hasXY = double.TryParse(VoiceAi.Field(json, "x"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fx)

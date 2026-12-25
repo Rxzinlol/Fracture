@@ -93,7 +93,8 @@
   .live { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
   .live.on::before { content:""; width:8px; height:8px; border-radius:50%; background:#e0405a; box-shadow:0 0 6px #e0405a; }
   .vhint { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:rgba(0,0,0,.6); color:#cfd8f5; font-size:12px; padding:5px 10px; border-radius:10px; pointer-events:none; white-space:nowrap; }
-  .m.atpc::after { content:"at your PC"; display:block; font-size:10px; opacity:.6; margin-top:3px; text-align:right; }
+  .m .ts { display:block; font-size:10px; opacity:.55; margin-top:4px; text-align:right; font-weight:400; }
+  .m.atpc .ts::before { content:"at your PC · "; }
   .vcap { position:absolute; left:12px; right:12px; bottom:44px; margin:auto; max-width:560px; background:rgba(8,12,26,.82); border:1px solid rgba(120,150,255,.25); color:#eaf0ff; font-size:14px; line-height:1.35; padding:9px 12px; border-radius:14px; pointer-events:none; opacity:0; transform:translateY(6px); transition:opacity .25s, transform .25s; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
   .vcap.show { opacity:1; transform:none; }
   .vtools { justify-content:center; position:relative; }
@@ -322,7 +323,7 @@
       return;
     }
     if (m.t === "heard") {
-      if (pendingHeard) { if (m.text) { pendingHeard.textContent = m.text; history.push({ k: "me", t: m.text, at: Date.now() }); store.set("chat", JSON.stringify(history.slice(-150))); } else pendingHeard.remove(); pendingHeard = null; }
+      if (pendingHeard) { if (m.text) { pendingHeard.firstChild.nodeValue = m.text; history.push({ k: "me", t: m.text, at: Date.now() }); store.set("chat", JSON.stringify(history.slice(-150))); } else pendingHeard.remove(); pendingHeard = null; }
       return;
     }
     if (m.t === "audio" && m.url) { playVoice(m.url); return; }
@@ -375,13 +376,21 @@
     $("status").textContent = s === "on" ? "Your PC is online" : s === "wait" ? "Waiting for your PC…" : "Reconnecting…";
   }
   function showName() { $("name").textContent = botName; $("box").placeholder = "Message " + botName; document.title = botName; }
-  function bubble(k, t) {
-    const el = document.createElement("div"); el.className = "m " + k; el.textContent = t; $("log").appendChild(el); return el;
+  // every message shows when it happened (today: "9:41 PM", earlier: "Dec 23, 9:41 PM")
+  function stamp(at) {
+    const d = new Date(at || Date.now()), now = new Date();
+    const tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return d.toDateString() === now.toDateString() ? tm : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + tm;
+  }
+  function bubble(k, t, at) {
+    const el = document.createElement("div"); el.className = "m " + k; el.textContent = t;
+    if (k === "me" || k === "him") { const ts = document.createElement("span"); ts.className = "ts"; ts.textContent = stamp(at); el.appendChild(ts); }
+    $("log").appendChild(el); return el;
   }
   function add(k, t, label) {
     const item = { k, t, at: Date.now() };
     if (!label) { history.push(item); history = history.slice(-150); store.set("chat", JSON.stringify(history)); }
-    bubble(k, t); scroll();
+    bubble(k, t, item.at); scroll();
   }
   const scroll = () => requestAnimationFrame(() => { const l = $("log"); l.scrollTop = l.scrollHeight; });
   function typing() {
@@ -617,7 +626,7 @@
   }
   function stopLive() { liveOn = false; clearInterval(keepTimer); keepTimer = null; send({ t: "screen", live: "0" }).catch(() => {}); }
   async function showShot(m) {
-    shotMons = parseInt(m.mons || "1", 10) || 1;
+    shotMons = parseInt(m.mons || "1", 10) || 1; if (m.tv !== undefined) hasTv = m.tv === "1";
     if (!okFile(m.url)) return;
     try {
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
@@ -653,11 +662,13 @@
   addEventListener("resize", () => viewerOpen() && fitShot());
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("screen").classList.contains("fs") && setTimeout(fitShot, 50); });
   // one button per monitor (Main = your main screen)
+  let hasTv = false;
   function buildMons() {
-    const seg = $("monSeg"); if (seg.childElementCount === shotMons && seg.dataset.cur == shotMon) return;
-    seg.innerHTML = ""; seg.dataset.cur = shotMon; seg.style.display = shotMons > 1 ? "" : "none";
-    for (let i = 0; i < shotMons; i++) {
-      const b = document.createElement("button"); b.textContent = i === 0 ? "Main" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
+    const ids = []; for (let i = 0; i < shotMons; i++) ids.push(i); if (hasTv) ids.push(99);
+    const seg = $("monSeg"); if (seg.childElementCount === ids.length && seg.dataset.cur == shotMon) return;
+    seg.innerHTML = ""; seg.dataset.cur = shotMon; seg.style.display = ids.length > 1 ? "" : "none";
+    for (const i of ids) {
+      const b = document.createElement("button"); b.textContent = i === 99 ? "TV" : i === 0 ? "Main" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
       b.onclick = () => { shotMon = i; seg.dataset.cur = -1; buildMons(); $("shotImg").style.opacity = .5; startLive(); setTimeout(() => ($("shotImg").style.opacity = 1), 2500); };
       seg.appendChild(b);
     }
@@ -678,7 +689,7 @@
   let g = null, lastTap = null, tapTimer = null;
   const img = $("shotImg");
   img.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); const p = picPoint(e.clientX, e.clientY); if (!p) return;
+    e.preventDefault(); if (shotMon === 99) { flashHint("TV view is look-only"); return; } const p = picPoint(e.clientX, e.clientY); if (!p) return;
     g = { p, x0: e.clientX, y0: e.clientY, last: e.clientY, lastX: e.clientX, scrolled: false, held: false };
     g.hold = setTimeout(() => { if (!g || g.scrolled) return; g.held = true; dot(p); try { navigator.vibrate && navigator.vibrate(20); } catch (x) {} input({ do: "rclick", x: p.x.toFixed(4), y: p.y.toFixed(4) }); }, 550);
   });
@@ -732,7 +743,7 @@
 
   // ---------- start
   showName(); toggleSpeak(speak);
-  for (const h of history) { const el = bubble(h.k, h.t); if (h.pc) el.classList.add("atpc"); }
+  for (const h of history) { const el = bubble(h.k, h.t, h.at); if (h.pc) el.classList.add("atpc"); }
   scroll();
   // opened from the QR code on the PC: the code rides in the #fragment (never sent to any server) - connect right away
   const hp = (location.hash.match(/[#&]p=([A-Za-z0-9-]{16,19})/) || [])[1];
