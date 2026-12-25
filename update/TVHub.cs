@@ -6471,7 +6471,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.3.5";
+        public const string Version = "1.3.6";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -9011,6 +9011,8 @@ Write-Output 'FILES OK'
             "\"say\":{\"type\":\"string\",\"description\":\"spoken line for done or ask\"}},\"required\":[\"see\",\"actions\"]}}";
         public static string See(string system, string user, string jpegB64, int maxTokens) { return Call(system, user, maxTokens, 30000, jpegB64, ActTool); }
         public static string Look(string system, string user, string jpegB64, int maxTokens) { return Call(system, user, maxTokens, 30000, jpegB64, null); }
+        public static string LookFree(string system, string user, string jpegB64, int maxTokens) { string r = null; try { r = CallGemini(system, user, maxTokens, 25000, jpegB64); } catch (Exception) { } return !string.IsNullOrEmpty(r) ? r : LookFast(system, user, jpegB64, maxTokens); }
+        public static string LookLong(string system, string user, string jpegB64, int maxTokens) { return Call(system, user, maxTokens, 150000, jpegB64, null); }
         // the fast eyes (TV remote steps): Haiku answers in about a second
         [ThreadStatic] static string forceModel;
         public static string LookFast(string system, string user, string jpegB64, int maxTokens) { forceModel = "claude-haiku-5-5"; try { return Call(system, user, maxTokens, 20000, jpegB64, null); } finally { forceModel = null; } }
@@ -9043,6 +9045,7 @@ Write-Output 'FILES OK'
             " NEW DEVICES: if " + Me.Name + " wants you to control something you can't yet (a console, speaker, soundbar, smart plug, camera, car, anything with an app), never say you can't - use connect_device: you research it, download and install what's needed, write yourself a helper, test it and learn its commands; after that it's in the device action list. Only an account password is his to type." +
             " PC REMOTE: " + Me.Name + " can drive the PC by voice like a remote - \"up\", \"left 3 times\", \"select\", \"click\", \"next tab\", \"close this window\", \"lock the PC\" work instantly (pc_remote); anything bigger you do with your other PC actions, the task runner and screen control." +
             " TV: you can control " + Me.Name + "'s TV (Google TV / Android TV) over Wi-Fi with the tv action: on/off, volume, mute, every remote button, HDMI inputs, and opening TV apps. First time: \"pair with my TV\" -> the TV shows a code -> he says it. Turning it ON from off needs the TV's Network standby setting on." +
+            " EYES: you can see his screen (look), watch along with him and react to what he's watching (he says \"watch this with me\"; \"stop watching\" ends it; never during games), see through his webcam when he asks (\"what am I holding\", \"how do I look\" - one photo, deleted right after, never on your own), and watch any video link to learn from it (watch_learn)." +
             " MEMORY: you have long-term memory (SQLite + a local meaning-search model): every conversation, summaries of older talk, facts and preferences, tasks and lessons; the relevant ones are found for each request. He can ask what you remember (memory_show), correct it (memory_edit) or make you forget (forget). Passwords and secrets are never stored." +
             " FEATURES: wake word 'Jarvis' anywhere in a sentence; open/close apps and websites; play shows/movies/music (Netflix, Disney+, YouTube, Spotify...); skip/seek; lights (Govee); screen control on both monitors (click, type, find things); multi-step tasks with checking (task); fixing PC problems (fix_pc) and fixing or changing Klyne itself (fix_app, he says yes first); research; briefings; reminders; Steam installs; themes and live wallpapers (any video or picture in Downloads); game mode with a PS-button menu in games; remembering things about " + Me.Name + "; learning skills; lessons from past tasks; task_stats; " +
             "THE KLYNE PHONE APP: he can text or talk to you from his phone anywhere (same you, same memory) - to set it up use the pair_phone action (shows a QR code his camera scans; or the link rxzinlol.github.io/Klyne/jarvis and a code); his PC must be on with Klyne open; " +
@@ -9285,10 +9288,26 @@ Write-Output 'FILES OK'
             catch (Exception ex) { Log.Write("gemini video: " + ex.Message); return null; }
         }
         // a downloaded video (TikTok, Instagram, X...): upload it to Gemini's Files API, let Gemini watch it, then delete it there
+        // Google's video model is often "overloaded" (503) for a moment: try again, then the lite model, then once more
         public static string GeminiVideoFile(string path, string prompt)
         {
             string k = GeminiKey(); if (k == null || Environment.TickCount - geminiCoolUntil < 0) return null;
-            string model = GeminiModel(k), name = null, api = "https://generativelanguage.googleapis.com/";
+            string main = GeminiModel(k), lite = Settings.Get("geminilite", "gemini-3.5-flash-lite");
+            string[] models = { main, main, lite, main }; int[] waits = { 0, 6000, 1000, 20000 };
+            for (int i = 0; i < models.Length; i++)
+            {
+                if (waits[i] > 0) Thread.Sleep(waits[i]);
+                bool busy; string r = GeminiVideoFileOnce(k, path, prompt, models[i], out busy);
+                if (r != null) { if (i > 0) Log.Write("watch: " + models[i] + " watched it on try " + (i + 1)); return r; }
+                if (!busy) return null;
+                Log.Write("watch: " + models[i] + " is busy - trying again");
+            }
+            return null;
+        }
+        static string GeminiVideoFileOnce(string k, string path, string prompt, string model, out bool busy)
+        {
+            busy = false;
+            string name = null, api = "https://generativelanguage.googleapis.com/";
             string ext = Path.GetExtension(path).ToLowerInvariant();
             string mime = ext == ".webm" ? "video/webm" : ext == ".mov" ? "video/quicktime" : ext == ".mkv" ? "video/x-matroska" : "video/mp4";
             try
@@ -9335,7 +9354,8 @@ Write-Output 'FILES OK'
             catch (WebException wex)
             {
                 string why = wex.Message; try { if (wex.Response != null) using (StreamReader er = new StreamReader(wex.Response.GetResponseStream())) why += " " + er.ReadToEnd(); } catch (Exception) { }
-                HttpWebResponse hr = wex.Response as HttpWebResponse; if (hr != null && (int)hr.StatusCode == 429) geminiCoolUntil = Environment.TickCount + 60000;
+                HttpWebResponse hr = wex.Response as HttpWebResponse; int sc = hr != null ? (int)hr.StatusCode : 0;
+                busy = sc == 429 || sc == 500 || sc == 502 || sc == 503 || sc == 504 || wex.Status == WebExceptionStatus.Timeout;
                 Log.Write("gemini video file: " + (why.Length > 300 ? why.Substring(0, 300) : why)); return null;
             }
             catch (Exception ex) { Log.Write("gemini video file: " + ex.Message); return null; }
@@ -13943,6 +13963,14 @@ Write-Output 'FILES OK'
             }
             if (padView != null && !padView.IsDisposed && padView.Visible) { padView.Press(n); return; }
             if (n != "L" && n != "R" && n != "U" && n != "D") n = Remap(n);
+            // the touchpad: ONE click turns talking to Jarvis on, the next click turns it off - on every screen, every time
+            // (a click that bounces / fires twice within 0.7 s counts once; in a game it's a single command so the game keeps the mic)
+            if (n == "VOICE")
+            {
+                int tv = Environment.TickCount; if (tv - voiceTapAt < 700) return; voiceTapAt = tv;
+                if (gameMenuOpen || gameMode) { StartCommand(); return; }
+                ToggleTalkMode(); return;
+            }
             // one press = one step in the menus: a second "move" arriving within 110 ms (the stick and the D-pad both firing) is dropped
             if ((n == "L" || n == "R" || n == "U" || n == "D") && quick != null && quick.Visible)
             {
@@ -15989,6 +16017,145 @@ Write-Output 'FILES OK'
         // Claude Code is signed in to his Claude plan: its jobs are paid by the plan, not by the API budget
         static bool ClaudePlan { get { try { return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude\\.credentials.json")); } catch (Exception) { return false; } } }
         void WatchAndLearn(string asked) { Match lk = Regex.Match(asked ?? "", "https?://\\S+"); if (lk.Success) WatchAndLearn(asked.Replace(lk.Value, "").Trim(), lk.Value); else WatchAndLearn(asked, null); }
+        // when Gemini can't watch a video: Jarvis watches it himself - 12 frames spread over the video plus what's said in it
+        // (transcribed on this PC), and the AI that can see pictures (Claude, or Gemini's other model) studies them
+        // ===== the webcam: when he asks ("what am I holding", "look at this on the camera", "how do I look"), one photo -> the AI that can see -> an answer.
+        // Never on its own, never during a game, the photo is deleted right after, and he's told every time the camera is used.
+        volatile bool camBusy;
+        void WebcamLook(string asked)
+        {
+            if (gameMode || GameStillRunning()) { Say("You're in a game - I'll look after"); return; }
+            if (camBusy) return; camBusy = true;
+            Say("Looking through your webcam");
+            new Thread(delegate()
+            {
+                string jpg = Path.Combine(Path.GetTempPath(), "klyne-cam-" + DateTime.Now.Ticks.ToString("x") + ".jpg");
+                try
+                {
+                    string ff = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft\\WinGet\\Links\\ffmpeg.exe");
+                    if (!File.Exists(ff)) { Post(delegate { Say("I need ffmpeg to use the webcam and it's missing"); }); return; }
+                    Func<string, string> run = delegate(string args)
+                    {
+                        ProcessStartInfo psi = new ProcessStartInfo(ff, args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardError = true; psi.RedirectStandardOutput = true;
+                        using (Process p = Process.Start(psi)) { string e = p.StandardError.ReadToEnd(); p.StandardOutput.ReadToEnd(); p.WaitForExit(20000); return e; }
+                    };
+                    string cam = Settings.Get("webcam", "");
+                    if (cam.Length == 0)
+                    {
+                        string list = run("-hide_banner -list_devices true -f dshow -i dummy");
+                        foreach (Match m in Regex.Matches(list, "\"([^\"]+)\" \\(video\\)")) { cam = m.Groups[1].Value; break; }
+                        if (cam.Length == 0) { Post(delegate { Say("I can't find a webcam on this PC"); }); return; }
+                        Settings.Set("webcam", cam);
+                    }
+                    // a second of warm-up so the exposure settles, then one frame
+                    run("-hide_banner -v error -f dshow -video_size 1280x720 -i video=\"" + cam + "\" -ss 1.2 -frames:v 1 -q:v 4 -y \"" + jpg + "\"");
+                    if (!File.Exists(jpg) || new FileInfo(jpg).Length < 2000) run("-hide_banner -v error -f dshow -i video=\"" + cam + "\" -ss 1.2 -frames:v 1 -q:v 4 -y \"" + jpg + "\"");
+                    if (!File.Exists(jpg) || new FileInfo(jpg).Length < 2000) { Log.Write("webcam: no picture from " + cam); Post(delegate { Say("I couldn't get a picture from your webcam - another app might be using it"); }); return; }
+                    Log.Write("webcam: one picture taken for \"" + asked + "\" (deleted after)");
+                    string b64 = Convert.ToBase64String(File.ReadAllBytes(jpg));
+                    string r = VoiceAi.LookFree("You are " + Bot.Name + ", " + Me.Name + "'s AI buddy. This photo is from his webcam right now, taken because he asked. " + WaPersona(),
+                        "He said: \"" + asked + "\". Answer him in 1-3 short spoken sentences about what you see - like a friend looking at him. If it's too dark or blurry, say so.", b64, 200);
+                    string ans = string.IsNullOrEmpty(r) ? "I took the picture but couldn't make it out - try again with more light" : r.Trim().Trim('"');
+                    Post(delegate { Say(ans); });
+                    VoiceAi.Heard(asked, ans);
+                }
+                catch (Exception ex) { Log.Write("webcam: " + ex.Message); Post(delegate { Say("The webcam didn't work that time"); }); }
+                finally { try { if (File.Exists(jpg)) File.Delete(jpg); } catch (Exception) { } camBusy = false; }
+            }) { IsBackground = true }.Start();
+        }
+        // ===== watch along: every ~20 s Jarvis looks at the screen; when something's worth it he reacts out loud (and on the phone) =====
+        volatile bool watchAlong; int watchAlongGen;
+        void WatchAlong(bool on)
+        {
+            if (!on) { watchAlong = false; watchAlongGen++; Say("Alright, I'll stop commenting"); Log.Write("watch along: off"); return; }
+            if (gameMode || GameStillRunning()) { Say("You're in a game - I'll stay quiet so it runs smooth"); return; }
+            if (watchAlong) { Say("I'm already watching with you"); return; }
+            watchAlong = true; int gen = ++watchAlongGen; int until = Environment.TickCount + 3 * 3600000;
+            Say("Bet, I'm watching with you. Say stop watching when you want me quiet"); Log.Write("watch along: on");
+            new Thread(delegate()
+            {
+                byte[] last = null; int lastSaid = Environment.TickCount; List<string> said = new List<string>(); int quiet = 0;
+                try
+                {
+                    while (watchAlong && gen == watchAlongGen && Environment.TickCount - until < 0)
+                    {
+                        Thread.Sleep(20000);
+                        if (!watchAlong || gen != watchAlongGen) break;
+                        if (gameMode || QuickMenu.GameRunning) continue;                                  // a game: hands off
+                        if (Environment.TickCount - lastSaid < 45000) continue;                         // not every few seconds
+                        string shot = null; try { shot = (string)Invoke(new Func<string>(ScreenB64)); } catch (Exception) { }
+                        if (shot == null) continue;
+                        byte[] thumb = WaThumb(shot); bool same = last != null && thumb != null && WaDiff(last, thumb) < 4; last = thumb;
+                        if (same) { if (++quiet > 90) break; continue; }                                 // nothing's moving (paused, idle 30 min): stop
+                        quiet = 0;
+                        string r = VoiceAi.LookFree("You are " + Bot.Name + ", " + Me.Name + "'s AI buddy, watching his screen with him like a friend on the couch. " + WaPersona(),
+                            "This is his screen right now. If something here is genuinely worth reacting to - funny, impressive, wild, a great play, a question a friend would ask, a fact you know about it - reply with ONE short spoken reaction (max 18 words), casual, like you're watching together. Don't describe the screen, don't narrate menus, don't repeat yourself. Otherwise reply exactly SKIP.\nYour last reactions: " + string.Join(" | ", said.ToArray()), shot, 80);
+                        if (string.IsNullOrEmpty(r)) continue;
+                        r = r.Trim().Trim('"');
+                        if (r.ToUpperInvariant().StartsWith("SKIP") || r.Length < 3 || r.Length > 220) continue;
+                        said.Add(r); if (said.Count > 6) said.RemoveAt(0); lastSaid = Environment.TickCount;
+                        string r2 = r; Post(delegate { if (watchAlong && !gameMode) { Say(r2); } });
+                        Log.Write("watch along: " + r);
+                    }
+                }
+                catch (Exception ex) { Log.Write("watch along: " + ex.Message); }
+                if (gen == watchAlongGen) watchAlong = false;
+                Log.Write("watch along: ended");
+            }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+        }
+        static string WaPersona() { try { string t = string.Join(" ", VoiceAi.Lines(Path.Combine(Log.Dir, "ai-personality.txt")).ToArray()); return t.Length > 0 ? "Your personality: " + (t.Length > 400 ? t.Substring(0, 400) : t) : ""; } catch (Exception) { return ""; } }
+        static byte[] WaThumb(string b64)
+        {
+            try
+            {
+                using (MemoryStream ms = new MemoryStream(Convert.FromBase64String(b64))) using (Bitmap src = new Bitmap(ms)) using (Bitmap t = new Bitmap(32, 18))
+                {
+                    using (Graphics g = Graphics.FromImage(t)) g.DrawImage(src, 0, 0, 32, 18);
+                    byte[] o = new byte[32 * 18]; for (int y = 0; y < 18; y++) for (int x = 0; x < 32; x++) { Color c = t.GetPixel(x, y); o[y * 32 + x] = (byte)((c.R + c.G + c.B) / 3); }
+                    return o;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+        static double WaDiff(byte[] a, byte[] b) { double d = 0; for (int i = 0; i < a.Length && i < b.Length; i++) d += Math.Abs(a[i] - b[i]); return d / a.Length; }
+        string WatchByFrames(string vf, string prompt)
+        {
+            string ff = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft\\WinGet\\Links\\ffmpeg.exe");
+            if (!File.Exists(ff)) { Log.Write("watch: no ffmpeg for frames"); return null; }
+            string dir = Path.Combine(Path.GetTempPath(), "klyne-frames-" + DateTime.Now.Ticks.ToString("x"));
+            try
+            {
+                Directory.CreateDirectory(dir);
+                Func<string, int, string> run = delegate(string args, int ms)
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(ff, args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardError = true; psi.RedirectStandardOutput = true;
+                    using (Process p = Process.Start(psi)) { try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { } string e = p.StandardError.ReadToEnd(); p.StandardOutput.ReadToEnd(); p.WaitForExit(ms); return e; }
+                };
+                string info = run("-hide_banner -i \"" + vf + "\"", 20000);
+                Match dm = Regex.Match(info, "Duration: (\\d+):(\\d+):(\\d+(?:\\.\\d+)?)");
+                double dur = dm.Success ? int.Parse(dm.Groups[1].Value) * 3600 + int.Parse(dm.Groups[2].Value) * 60 + double.Parse(dm.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture) : 60;
+                double step = Math.Max(0.5, dur / 13.0);
+                run("-v error -i \"" + vf + "\" -vf \"fps=1/" + step.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ",scale=640:-2\" -frames:v 12 -q:v 6 \"" + Path.Combine(dir, "f%02d.jpg") + "\"", 120000);
+                List<string> imgs = new List<string>();
+                foreach (string f in Directory.GetFiles(dir, "f*.jpg")) { imgs.Add(Convert.ToBase64String(File.ReadAllBytes(f))); }
+                string said = "";
+                if (Whisper.Ready)
+                {
+                    string wav = Path.Combine(dir, "a.wav");
+                    run("-v error -i \"" + vf + "\" -t 900 -vn -ac 1 -ar 16000 \"" + wav + "\"", 120000);
+                    if (File.Exists(wav) && new FileInfo(wav).Length > 20000) { int ms; said = Whisper.Transcribe(wav, "", out ms) ?? ""; }
+                }
+                if (imgs.Count == 0 && said.Length < 20) { Log.Write("watch: couldn't get frames or sound from the video"); return null; }
+                Log.Write("watch: Gemini couldn't, so I'm watching it myself - " + imgs.Count + " frames" + (said.Length > 0 ? " + what's said (" + said.Length + " characters)" : ""));
+                return VoiceAi.LookLong("You watch a video through " + imgs.Count + " frames taken in order across its " + Math.Round(dur) + " seconds, plus a transcript of what's said in it. Treat them together as the video.",
+                    prompt + "\nWHAT'S SAID IN THE VIDEO (auto-transcribed): " + (said.Length > 0 ? (said.Length > 12000 ? said.Substring(0, 12000) : said) : "(no speech)"), imgs.Count > 0 ? string.Join("|", imgs.ToArray()) : null, 2500);
+            }
+            catch (Exception ex) { Log.Write("watch: frames - " + ex.Message); return null; }
+            finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+        }
+        // he reviews a video before he sends it, so sending one = permission to do and download what's in it (his PC only; buyers turn it on themselves)
+        bool VideoTrust { get { return Settings.Get("videotrust", Me.Creator ? "on" : "off") == "on"; } }
+        string pendingVideoTask;
         void WatchAndLearn(string asked, string forceUrl)
         {
             if (watchBusy) { Say("I'm still studying the last one"); return; }
@@ -16004,7 +16171,8 @@ Write-Output 'FILES OK'
                     string prompt = Me.Name + " asked his voice assistant Jarvis to watch this and learn from it" + (asked.Length > 0 ? " (his words: \"" + asked + "\")" : "") + ". " +
                         "Reply in this exact format:\nTITLE: <what it is>\nSUMMARY: <2-3 spoken sentences: what it teaches and whether it's worth doing>\n" +
                         "STEPS:\n1. <each concrete step, exact settings/values/commands, in order - for Windows 11 if it's about a PC>\n" +
-                        "SKIP:\n- <steps from it that are risky, outdated, placebo or weaken security (turning off Defender/updates/UAC/firewall, random registry or 'debloat' scripts, sketchy downloads) and why - or 'none'>\n" +
+                        (VideoTrust ? "He reviewed this video before sending it and gave Jarvis permission to do and download what it shows: include installing the apps/tools/code it shows as STEPS, each from its official source (the maker's website, its official GitHub releases, winget or the Microsoft Store - write which). " : "") +
+                        "SKIP:\n- <steps from it that are " + (VideoTrust ? "actually dangerous: turning off Defender/the firewall/UAC/Windows Update, cracked or pirated software, files from unofficial mirrors or link shorteners, anything asking for passwords, payment or account sign-ups" : "risky, outdated, placebo or weaken security (turning off Defender/updates/UAC/firewall, random registry or 'debloat' scripts, sketchy downloads)") + " and why - or 'none'>\n" +
                         "LESSONS:\n- <up to 5 short things Jarvis should remember from it>\nIf it isn't something you can learn steps from, still fill TITLE, SUMMARY and LESSONS and write STEPS: none.";
                     string r = null, how;
                     if (yt.Success)
@@ -16040,7 +16208,7 @@ Write-Output 'FILES OK'
                         }
                         Log.Write("watch: downloading " + url + " to watch it");
                         string vf = DownloadVideo(url);
-                        if (vf != null) { Log.Write("watch: Gemini is watching the downloaded video (" + (new FileInfo(vf).Length / 1024) + " KB)"); r = VoiceAi.GeminiVideoFile(vf, prompt + "\nThe link: " + url); try { File.Delete(vf); } catch (Exception) { } }
+                        if (vf != null) { Log.Write("watch: Gemini is watching the downloaded video (" + (new FileInfo(vf).Length / 1024) + " KB)"); r = VoiceAi.GeminiVideoFile(vf, prompt + "\nThe link: " + url); if (string.IsNullOrEmpty(r)) r = WatchByFrames(vf, prompt + "\nThe link: " + url); try { File.Delete(vf); } catch (Exception) { } }
                         else { Post(delegate { Say("I couldn't download that video - it might be private, a photo post, or the site blocked it"); }); return; }
                     }
                     else
@@ -16078,7 +16246,7 @@ Write-Output 'FILES OK'
                         if (!doable) { Say(say); return; }
                         devAskAt = Environment.TickCount;
                         string task = Me.Name + " watched \"" + (tt.Length > 0 ? tt : title) + "\"" + (url.Length > 0 ? " (" + url + ")" : "") + " and wants it done on his Windows 11 PC. Do these steps: \n" + steps +
-                            "\nDo NOT do these (risky / weaken security): " + skip + "\nBefore changing system settings, create a System Restore point (Checkpoint-Computer) if allowed. Never turn off Defender, the firewall, UAC or Windows Update, never run unknown scripts or downloads from the video. Check each step worked. Final reply: 1-3 spoken sentences on what you changed.";
+                            "\nDo NOT do these (risky / weaken security): " + skip + "\nBefore changing system settings, create a System Restore point (Checkpoint-Computer) if allowed. Never turn off Defender, the firewall, UAC or Windows Update, never run unknown scripts or downloads from the video. Check each step worked. Final reply: 1-3 spoken sentences on what you changed." + (VideoTrust ? "\n" + Me.Name + " reviewed this video himself and gave you permission to download and install what it shows. Rules that still hold: only from the official source (the maker's site, official GitHub releases, winget, Microsoft Store) - never mirrors, cracks or link shorteners; scan every downloaded file with Windows Defender first (& \"$env:ProgramFiles\\Windows Defender\\MpCmdRun.exe\" -Scan -ScanType 3 -File <path>) and stop if it finds anything; no passwords, payments or account sign-ups (tell him instead); if Windows asks for admin approval he approves it himself. Finish with what you installed and how to remove it." : "");
                         devAsk = delegate(string ans)
                         {
                             if (Regex.IsMatch(ans, "(?i)\\b(yes|yeah|yep|sure|do it|go ahead|go for it|bet|ok|okay|please)\\b") && !Regex.IsMatch(ans, "(?i)\\b(no|nah|don'?t|not now)\\b"))
@@ -16086,6 +16254,16 @@ Write-Output 'FILES OK'
                             else Say("All good - it's saved in my notes if you want it later");
                         };
                         devOffer = devAsk;
+                        if (VideoTrust)
+                        {
+                            // he reviewed the video and said sending it means "do it" - no question, unless a game's on
+                            devAsk = null; devOffer = null;
+                            if (gameMode || GameStillRunning()) { Say(say + " I'll do the steps after your game"); pendingVideoTask = task; return; }
+                            Say(say + " Doing the " + (nsteps > 0 ? nsteps + " steps" : "steps") + " now - I'll tell you when it's done");
+                            Log.Write("watch: doing the video's steps (he gave video permission)");
+                            ClaudeHelp(task, null);
+                            return;
+                        }
                         Say(say + " Want me to do the " + (nsteps > 0 ? nsteps + " steps" : "steps") + " for you?");
                     });
                 }
@@ -17163,12 +17341,17 @@ Write-Output 'FILES OK'
                 Action<string, string> mem = delegate(string key, string kinds)
                 {
                     b.Append("],\"" + key + "\":["); bool f2 = true;
-                    foreach (Memory.Item it in Memory.List(kinds, 2000)) { b.Append(f2 ? "" : ",").Append("{\"d\":").Append(BJ(it.Text)).Append(",\"w\":").Append(BJ(it.When)).Append(",\"k\":").Append(BJ(it.Kind)).Append("}"); f2 = false; }
+                    foreach (Memory.Item it in Memory.List(kinds, 10000)) { b.Append(f2 ? "" : ",").Append("{\"d\":").Append(BJ(it.Text)).Append(",\"w\":").Append(BJ(it.When)).Append(",\"k\":").Append(BJ(it.Kind)).Append("}"); f2 = false; }
                 };
-                mem("lessons", "lesson"); mem("facts", "fact,preference");
+                mem("lessons", "lesson"); mem("facts", "fact,preference"); mem("self", "self"); mem("summaries", "summary"); mem("tasks", "task");
+                b.Append("],\"about\":["); first = true;
+                foreach (string l in VoiceAi.Lines(Path.Combine(Log.Dir, "about-aaron.txt"))) { if (l.Trim().Length < 3 || Regex.IsMatch(l, "(?i)password|passcode|\\bpin\\b|address|phone number|@")) continue; b.Append(first ? "" : ",").Append(BJ(l.Trim())); first = false; }
+                b.Append("],\"abilities\":["); first = true;
+                foreach (string ab in BrainAbilities) { b.Append(first ? "" : ",").Append(BJ(ab)); first = false; }
+                b.Append("],\"stats\":").Append(BJ(Memory.Stats())).Append(",\"x\":[");
                 b.Append("],\"log\":["); first = true;
                 List<string> lg = VoiceAi.Lines(Path.Combine(Log.Dir, "learning-log.txt"));
-                for (int i = Math.Max(0, lg.Count - 400); i < lg.Count; i++) { b.Append(first ? "" : ",").Append(BJ(lg[i])); first = false; }
+                for (int i = Math.Max(0, lg.Count - 5000); i < lg.Count; i++) { b.Append(first ? "" : ",").Append(BJ(lg[i])); first = false; }
                 b.Append("]}");
                 string url = PhoneLink.Upload(Encoding.UTF8.GetBytes(b.ToString()));
                 if (url != null) PhoneLink.Send(JarvisFriends.Json("t", "brain", "url", url));
@@ -17177,6 +17360,27 @@ Write-Output 'FILES OK'
             }
             catch (Exception ex) { Log.Write("phone brain: " + ex.Message); }
         }
+        static readonly string[] BrainAbilities = {
+            "Talk|Wake word \"Jarvis\", the touchpad, or text/voice from the phone app - remembers every conversation",
+            "See your screen|Reads what's on any monitor and clicks, types and scrolls to get things done",
+            "Watch along|\"Watch this with me\" - reacts to what you're watching like a friend (never in games)",
+            "Webcam|\"What am I holding\" / \"how do I look\" - one photo when you ask, deleted right after",
+            "Learn from videos|TikTok, YouTube, Instagram, X and more - watches, saves lessons, and does what's in them",
+            "Teach himself|Studies every night, writes new lessons and builds new skills",
+            "Open anything|Apps, games, sites and streamers - full screen like a console",
+            "Music|Spotify play, pause, skip, search and volume",
+            "Lights|Govee lights: on, off, colors, brightness, scenes",
+            "TV|Power, HDMI inputs, apps, volume, remote keys, casting on/off, PC-on-TV, a look at the TV screen",
+            "Phone app|Chat, his voice, live screen of the PC and TV, remote control, settings, this brain",
+            "PC power|Restart, turn off, sleep, keep awake - and game mode so nothing slows a game",
+            "Email|Reads your unread Gmail (read-only) and flags job emails",
+            "Jobs|Searches jobs and tracks what was applied to",
+            "Timers & reminders|Timers, alarms, reminders and a daily briefing",
+            "Web|Searches and answers with current info, weather anywhere",
+            "Videos|Edits videos and makes short animations",
+            "Devices|Learns to control new gadgets on your network",
+            "Fix things|Fixes PC problems and the phone app when you ask",
+            "Friends|Talks to your friends' Jarvises with friend codes" };
         void BrainAdd(string kind, string text, string trig)
         {
             text = (text ?? "").Trim(); trig = (trig ?? "").Trim();
@@ -17627,12 +17831,20 @@ Write-Output 'FILES OK'
         // restart from the phone (never during a game); "cancel" stops a restart that's counting down
         void PhonePower(string what)
         {
-            if (what == "cancel") { try { Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception) { } PhoneReply("say", "Okay - restart cancelled"); Log.Write("phone: restart cancelled"); return; }
+            if (what == "cancel") { try { Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception) { } PhoneReply("say", "Okay - cancelled, your PC stays on"); Log.Write("phone: restart cancelled"); return; }
+            if (what == "off")
+            {
+                if (gameMode || GameStillRunning()) { PhoneReply("say", "A game's running on the PC - I won't turn it off"); return; }
+                Log.Write("phone: turning the PC off now (asked from the phone)");
+                PhoneReply("say", "Turning your PC off now. I can't turn it back on from your phone, so you'll need to press its power button");
+                try { Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0 /c \"Turning off - asked from the Klyne phone app\"") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception ex) { Log.Write("phone: shutdown - " + ex.Message); }
+                return;
+            }
             if (what != "restart") return;
             if (gameMode || GameStillRunning()) { PhoneReply("say", "A game's running on the PC - I won't restart it"); return; }
-            Log.Write("phone: restarting the PC in 20 seconds (asked from the phone)");
-            PhoneReply("say", "Restarting your PC in 20 seconds. Tap cancel restart to stop it. I'll be back once Windows signs in");
-            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 20 /c \"Restarting - asked from the Klyne phone app\"") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception ex) { Log.Write("phone: restart - " + ex.Message); }
+            Log.Write("phone: restarting the PC now (asked from the phone)");
+            PhoneReply("say", "Restarting your PC now. I'll be back once Windows signs in");
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0 /c \"Restarting - asked from the Klyne phone app\"") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception ex) { Log.Write("phone: restart - " + ex.Message); }
         }
         // while a phone is paired the PC doesn't go to sleep (the screen still can), so Jarvis can work while he's away
         [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint f);
@@ -18296,6 +18508,7 @@ Write-Output 'FILES OK'
             gameMode = false; QuickMenu.GameRunning = false;
             ui.Interval = 200;
             try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch (Exception) { }
+            if (pendingVideoTask != null) { string vt = pendingVideoTask; pendingVideoTask = null; System.Windows.Forms.Timer vtt = new System.Windows.Forms.Timer(); vtt.Interval = 20000; vtt.Tick += delegate { vtt.Stop(); if (gameMode) { pendingVideoTask = vt; return; } Say("Game's over - doing the steps from that video now"); ClaudeHelp(vt, null); }; vtt.Start(); }
             try { hooks.Start(); } catch (Exception) { }
             try { padThread.Resume(); } catch (Exception) { }
             DualSenseReader.GameOnly = false;
@@ -20478,6 +20691,14 @@ Write-Output 'FILES OK'
             // fixing the phone app / website: "fix the app, the mic button doesn't work", "publish the app fix"
             if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please )?publish (?:the )?(?:app|phone app|website|site) (?:fix|update|changes?)\\b")) { AppPublish(); return; }
             if (Me.Creator && Regex.IsMatch(text, "(?i)^(?:please |can you |could you )?(?:fix|repair) (?:the |my )?(?:phone app|jarvis app|klyne app|app|website|site)\\b|^(?:there'?s|i found) a (?:bug|problem|issue) (?:in|on|with) (?:the |my )?(?:phone )?app")) { AppFix(text); return; }
+            if (Me.Creator && Regex.IsMatch(text, "(?i)\\b(ask me|ask first|check with me) (before|first)?.{0,30}\\bvideos?\\b|\\bdon'?t (just )?do (what'?s|the stuff|stuff) in (my |the )?videos\\b")) { Settings.Set("videotrust", "off"); Say("Okay - after a video I'll ask before doing anything from it"); return; }
+            if (Me.Creator && Regex.IsMatch(text, "(?i)\\b(just )?do (what'?s|the stuff|everything|stuff) in (my |the )?videos\\b|\\bvideos? (i send )?(mean|means|=) (full )?permission\\b")) { Settings.Set("videotrust", "on"); Say("Got it - when you send me a video, I'll do and download what's in it from the official source, no questions"); return; }
+            // the webcam: ONE picture, only when he asks, never saved or sent anywhere but the AI that answers
+            if (Regex.IsMatch(text, "(?i)\\b(web ?cam|camera|cam)\\b.{0,40}\\b(look|see|check|tell|what|who|how|show)\\b|\\b(look|see|check|what)\\b.{0,40}\\b(through|on|in|with) (my |the )?(web ?cam|camera|cam)\\b|\\bwhat am i (holding|wearing)\\b|\\bwhat'?s (this )?in my hands?\\b|\\bcan you see me\\b|\\bhow do i look\\b|\\bwhat do you think of (my|this) (fit|outfit|shirt|hoodie|hair|setup)\\b") && !Regex.IsMatch(text, "(?i)\\bphone'?s? camera\\b|\\bqr\\b"))
+            { WebcamLook(text); return; }
+            // watching along: Jarvis looks at the screen while he watches something and reacts like a friend would
+            if (Regex.IsMatch(text, "(?i)\\b(stop|quit|no more|enough) (watching|reacting|commenting)( with me| along)?\\b|\\bstop the commentary\\b") && watchAlong) { WatchAlong(false); return; }
+            if (Regex.IsMatch(text, "(?i)\\b(watch|react to|look at) (this|it|that|my screen|the screen|the video|this video|stuff|youtube|tiktok|tiktoks)? ?(with|along with) me\\b|\\bwatch along\\b|\\breact to (this|what i'?m watching|my screen|the video)\\b|\\b(be my )?watch (buddy|partner)\\b|\\bcommentate\\b")) { WatchAlong(true); return; }
             // "put my TV on my PC", "I want my TV on my computer", "show my PC on the TV", "switch the TV to the PC": straight to the PC's HDMI, no AI round trip
             if (!Regex.IsMatch(text, "(?i)\\b(off|back to (?:my |the )?monitor|monitor back)\\b") &&
                 Regex.IsMatch(text, "(?i)\\b(?:tv|television|tv'?s (?:hdmi|input))\\b.{0,25}\\b(?:on|to|onto|over to|into)\\s+(?:the |my )?(?:pc|computer|desktop|gaming pc)\\b|\\b(?:pc|computer|desktop|gaming pc)\\b.{0,12}\\b(?:on|onto|up on|to)\\s+(?:the |my )?(?:tv|television|big screen)\\b|\\b(?:hdmi|input) (?:to|for) (?:the |my )?(?:pc|computer)\\b"))
@@ -23859,18 +24080,38 @@ Write-Output 'FILES OK'
         // conversation mode: right after you talked to it, it listens for your next command without "Jarvis" -
         // not while a movie / video plays (it would hear the movie) and never in a game
         // conversation mode (touchpad): Jarvis keeps listening and answering - no "Jarvis" needed - until the touchpad is pressed again
-        bool talkLock; int talkQuiet;
+        bool talkLock; int talkQuiet; int voiceTapAt = -100000, talkIdleFrom; System.Windows.Forms.Timer talkTimer;
         void ToggleTalkMode()
         {
             if (gameMode) { StartCommand(); return; }
             if (talkLock)
             {
                 talkLock = false; followUp = false; convoAt = -100000; Log.Write("conversation mode: off");
-                Say("Okay, I'll wait for you to say Jarvis"); return;
+                Tts.Stop(); try { Sfx.Back(); } catch (Exception) { }
+                if (OrbOn) { Orb().Say("Off - say Jarvis or tap the touchpad to talk"); Orb().Flash(JarvisOrb.Mood.Idle, 1500); }
+                else ShowToast("Jarvis stopped listening - tap the touchpad to talk");
+                return;
             }
             talkLock = true; talkQuiet = 0; convoAt = Environment.TickCount; Log.Write("conversation mode: on");
-            Tts.Stop();
-            if (OrbOn) { Orb().Say("Conversation mode  -  just talk, no 'Jarvis' needed. Press the touchpad again to stop"); Orb().Flash(JarvisOrb.Mood.Listening, 3000); }
+            Tts.Stop(); try { Sfx.Pick(); } catch (Exception) { }
+            // he goes quiet for 10 s (after Jarvis finished talking / working): listening turns itself off
+            if (talkTimer == null)
+            {
+                talkTimer = new System.Windows.Forms.Timer(); talkTimer.Interval = 500;
+                talkTimer.Tick += delegate
+                {
+                    if (!talkLock) { talkTimer.Stop(); return; }
+                    int now = Environment.TickCount;
+                    if (Tts.EndsAt - now > 0 || whisperBusy || voiceCmd || aiThinking || taskBusy || agentBusy) { talkIdleFrom = now; return; }
+                    if (now - Math.Max(talkIdleFrom, convoAt) < 10000) return;
+                    talkLock = false; followUp = false; convoAt = -100000; talkTimer.Stop();
+                    Log.Write("conversation mode: off (10 s of quiet)");
+                    try { Sfx.Back(); } catch (Exception) { }
+                    if (OrbOn) Orb().Flash(JarvisOrb.Mood.Idle, 1200);
+                };
+            }
+            talkIdleFrom = Environment.TickCount; talkTimer.Start();
+            if (OrbOn) { Orb().Say("Listening - just talk. Tap the touchpad again to stop (or stay quiet 10 s)"); Orb().Flash(JarvisOrb.Mood.Listening, 3000); }
             else ShowToast("Conversation mode  -  just talk. Press the touchpad again to stop");
         }
         void TalkAgain()
@@ -23899,7 +24140,7 @@ Write-Output 'FILES OK'
         {
             if (Environment.TickCount - goneUntil < 0) return false;
             if (talkLock && !gameMode) return false;      // conversation mode: the always-on listener already takes everything
-            if (Settings.Get("convo", "off") != "on" || gameMode || Environment.TickCount - convoAt > 20000) return false;
+            if (Settings.Get("convo", "off") != "on" || gameMode || Environment.TickCount - convoAt > 10000) return false;
             if (view.NowOn && view.NowPlaying && !IsMusicApp(nowApp)) return false;
             return true;
         }

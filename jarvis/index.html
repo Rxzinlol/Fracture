@@ -84,6 +84,11 @@
   .bi b { display:block; color:var(--blue2); margin-bottom:2px; } .bi small { color:var(--dim); font-size:11px; }
   .blog { font:12px ui-monospace,Menlo,monospace; background:#050814; border:1px solid var(--line); border-radius:12px; padding:8px 10px; max-height:46dvh; overflow-y:auto; -webkit-overflow-scrolling:touch; user-select:text; }
   .blog div { padding:4px 0; border-bottom:1px solid rgba(255,255,255,.05); color:#b9c4e6; word-break:break-word; } .blog div.new { color:#7fe3a8; }
+  .bcanvas { display:block; width:100%; height:230px; margin:4px 0 2px; border-radius:18px; background:radial-gradient(ellipse at 50% 45%, #10224d 0%, #070b1c 70%); touch-action:none; }
+  .bgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .btile { padding:12px; border-radius:14px; background:var(--bg); border:1px solid var(--line); cursor:pointer; text-align:left; color:var(--text); font:inherit; }
+  .btile b { display:block; font-size:22px; color:#fff; } .btile span { color:var(--dim); font-size:13px; }
+  .btile i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; }
   .bcount { color:var(--dim); font-size:12px; text-align:center; }
   .btn.small { padding:9px; font-size:14px; margin-top:8px; }
   .shotcard { max-width:min(96vw,1100px); padding:12px; }
@@ -203,9 +208,10 @@
   <div class="card wide">
     <button class="sx" aria-label="Close" data-close><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <h2>🧠 <span class="bname">Jarvis</span>'s brain</h2>
+    <canvas id="bCanvas" class="bcanvas" aria-label="3D view of his brain"></canvas>
     <p class="hint" id="bInfo" style="text-align:center">Loading from your PC…</p>
     <div class="btabs" id="bTabs">
-      <button data-k="skills" class="on">Skills</button><button data-k="cmds">Commands</button><button data-k="lessons">Lessons</button><button data-k="facts">Facts</button><button data-k="log">Learning log</button><button data-k="add">+ Teach</button>
+      <button data-k="all" class="on">Overview</button><button data-k="abilities">Abilities</button><button data-k="skills">Skills</button><button data-k="cmds">Commands</button><button data-k="lessons">Lessons</button><button data-k="facts">Facts</button><button data-k="self">Personality</button><button data-k="about">About you</button><button data-k="mem">Memories</button><button data-k="log">Learning log</button><button data-k="add">+ Teach</button>
     </div>
     <input class="url" id="bFind" placeholder="Search his brain…" autocomplete="off" style="font-size:15px;padding:10px 12px">
     <div class="bcount" id="bCount"></div>
@@ -245,8 +251,7 @@
     <h3>Your TV</h3>
     <div class="row2"><button class="btn" id="tvOn" style="background:#1c5a3a">Turn TV on</button><button class="btn" id="tvOff" style="background:#5a2030">Turn TV off</button></div>
     <h3>Your PC</h3>
-    <button class="btn" id="pRestart" style="background:#5a3a10">Restart PC</button>
-    <button class="btn" id="pCancel" style="background:var(--line)">Cancel restart</button>
+    <div class="row2"><button class="btn" id="pRestart" style="background:#5a3a10">Restart PC</button><button class="btn" id="pOff" style="background:#5a2030">Turn off PC</button></div>
     <p class="hint">Turning your PC on from far away needs a device that's always on at home (like your laptop). Ask in chat and it can be set up.</p>
     <h3>This phone</h3>
     <button class="btn" id="resync" style="background:var(--line)">Refresh conversation</button>
@@ -291,7 +296,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.9";
+  const APP_VERSION = "1.3.10";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -409,7 +414,7 @@
       return;
     }
     if (m.t === "brain" && m.url) { loadBrain(m.url); return; }
-    if (m.t === "learnlog" && m.text) { brainLog.push({ t: m.text, n: 1 }); if (brainLog.length > 1000) brainLog.shift(); if (bTab === "log") renderBrain(); return; }
+    if (m.t === "learnlog" && m.text) { brainLog.push({ t: m.text, n: 1 }); if (brainLog.length > 6000) brainLog.shift(); try { brain3d.fire(); } catch (e) {} if (bTab === "log" || bTab === "all") renderBrain(); return; }
     if (m.t === "settings") { showSettings(m); return; }
     if (m.t === "mon") { const nm = parseInt(m.mon || "0", 10) || 0; if (nm !== shotMon) { shotMon = nm; if (viewerOpen()) { buildMons(); startLive(); } } return; }
     if (m.t === "shot") {
@@ -693,8 +698,8 @@
   sv("sTraitsSave").onclick = () => setIt("traits", sv("sTraits").value.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
   sv("sBrain").addEventListener("change", () => setIt("brain", sv("sBrain").value));
   for (const k of ["voicereply", "convo", "keepawake"]) sv("s" + k[0].toUpperCase() + k.slice(1)).addEventListener("change", (e) => setIt(k, e.target.checked ? "on" : "off"));
-  $("pRestart").onclick = () => { if (confirm("Restart your PC? It comes back once Windows signs in.")) send({ t: "power", do: "restart" }).catch(() => {}); };
-  $("pCancel").onclick = () => send({ t: "power", do: "cancel" }).catch(() => {});
+  $("pRestart").onclick = () => { if (confirm("Restart your PC now? It comes back once Windows signs in.")) send({ t: "power", do: "restart" }).catch(() => {}); };
+  $("pOff").onclick = () => { if (confirm("Turn off your PC now? Jarvis can't turn it back on from your phone - you'll need to press its power button.")) send({ t: "power", do: "off" }).catch(() => {}); };
 
   // ---------- your PC's screen: while it's open the PC sends a new picture by itself every couple of seconds,
   // so the phone only uses the relay for taps (that's what made taps get lost before)
@@ -848,20 +853,34 @@
   ["tvOff", "tvOff2"].forEach((id) => ($(id).onclick = () => tvPower(false, $(id))));
   // ---------- menu
   // ===== his brain: every skill, command, lesson and fact; a read-only learning log; teach him more =====
-  let brain = null, brainLog = [], bTab = "skills";
+  let brain = null, brainLog = [], bTab = "all";
   const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  // each part of his brain: its tab, colour, and the items in it
+  const BCATS = [
+    { k: "abilities", n: "Abilities", c: "#4fd1ff", get: (b) => (b.abilities || []).map((x) => { const p = x.split("|"); return { h: p[0], d: p[1] || "" }; }) },
+    { k: "skills", n: "Skills", c: "#7c8cff", get: (b) => (b.skills || []).map((x) => ({ h: x.n + (x.mine ? " · yours" : ""), d: x.d })).concat((b.devices || []).map((d) => ({ h: d + " · device", d: "He can control this himself" }))) },
+    { k: "cmds", n: "Commands", c: "#ff8fd8", get: (b) => (b.cmds || []).map((x) => ({ h: '"' + x.n + '"', d: x.d })) },
+    { k: "lessons", n: "Lessons", c: "#7fe3a8", get: (b) => (b.lessons || []).map((x) => ({ d: x.d, w: x.w })) },
+    { k: "facts", n: "Facts", c: "#ffd36b", get: (b) => (b.facts || []).map((x) => ({ d: x.d, w: x.w + (x.k === "preference" ? " · preference" : "") })) },
+    { k: "self", n: "Personality", c: "#ff9a6b", get: (b) => (b.self || []).map((x) => ({ d: x.d, w: x.w })) },
+    { k: "about", n: "About you", c: "#b88cff", get: (b) => (b.about || []).map((x) => ({ d: x })) },
+    { k: "mem", n: "Memories", c: "#6be0e0", get: (b) => (b.summaries || []).map((x) => ({ h: "Conversation", d: x.d, w: x.w })).concat((b.tasks || []).map((x) => ({ h: "Task", d: x.d, w: x.w }))) },
+  ];
+  function talks() { try { const st = JSON.parse(brain.stats || "{}"); return (st.counts && st.counts.episode) || 0; } catch (e) { return 0; } }
   async function loadBrain(url) {
     try {
       const b = await openBytes(new Uint8Array(await (await fetch(url)).arrayBuffer())); if (!b) return;
       brain = JSON.parse(new TextDecoder().decode(b));
       brainLog = (brain.log || []).map((t) => ({ t, n: 0 }));
-      const n = (brain.skills || []).length + (brain.cmds || []).length + (brain.lessons || []).length + (brain.facts || []).length;
-      $("bInfo").textContent = n + " things in his brain · tap + Teach to add more";
+      let n = 0; BCATS.forEach((c) => (n += c.get(brain).length));
+      const ep = talks();
+      $("bInfo").textContent = n + " things he knows" + (ep ? " · " + ep + " conversations remembered" : "") + " · tap + Teach to add more";
+      brain3d.load(BCATS.map((c) => ({ c: c.c, n: c.get(brain).length })));
       renderBrain();
     } catch (e) { $("bInfo").textContent = "Couldn't load his brain - try again"; }
   }
   function renderBrain() {
-    const q = $("bFind").value.trim().toLowerCase(), isLog = bTab === "log", isAdd = bTab === "add";
+    const q = $("bFind").value.trim().toLowerCase(), isLog = bTab === "log", isAdd = bTab === "add", isAll = bTab === "all" && !q;
     $("bList").hidden = isLog || isAdd; $("bLog").hidden = !isLog; $("bAdd").hidden = !isAdd; $("bFind").hidden = isAdd;
     if (isAdd) { $("bCount").textContent = ""; return; }
     if (isLog) {
@@ -873,16 +892,92 @@
       return;
     }
     if (!brain) { $("bList").innerHTML = ""; $("bCount").textContent = ""; return; }
+    if (isAll) {
+      $("bCount").textContent = "";
+      $("bList").innerHTML = '<div class="bgrid">' + BCATS.map((c) => '<button class="btile" data-go="' + c.k + '"><b>' + c.get(brain).length + '</b><span><i style="background:' + c.c + '"></i>' + c.n + "</span></button>").join("") +
+        '<button class="btile" data-go="log"><b>' + brainLog.length + '</b><span><i style="background:#9fb0d8"></i>Learning log</span></button><button class="btile" data-go="add"><b>+</b><span>Teach him</span></button></div>';
+      return;
+    }
     let items = [];
-    if (bTab === "skills") { items = (brain.skills || []).map((x) => ({ h: x.n + (x.mine ? " · yours" : ""), d: x.d })); (brain.devices || []).forEach((d) => items.push({ h: d + " · device he connected", d: "He can control this himself" })); }
-    if (bTab === "cmds") items = (brain.cmds || []).map((x) => ({ h: '"' + x.n + '"', d: x.d }));
-    if (bTab === "lessons") items = (brain.lessons || []).map((x) => ({ d: x.d, w: x.w }));
-    if (bTab === "facts") items = (brain.facts || []).map((x) => ({ d: x.d, w: x.w + (x.k === "preference" ? " · preference" : "") }));
-    if (q) items = items.filter((x) => ((x.h || "") + " " + x.d).toLowerCase().includes(q));
+    if (bTab === "all") BCATS.forEach((c) => c.get(brain).forEach((x) => items.push(Object.assign({ h2: c.n }, x))));
+    else { const c = BCATS.find((x) => x.k === bTab); if (c) items = c.get(brain); }
+    if (q) items = items.filter((x) => ((x.h || "") + " " + x.d + " " + (x.h2 || "")).toLowerCase().includes(q));
     $("bCount").textContent = items.length + (items.length === 1 ? " item" : " items");
-    $("bList").innerHTML = items.length ? items.map((x) => '<div class="bi">' + (x.h ? "<b>" + esc(x.h) + "</b>" : "") + esc(x.d) + (x.w ? "<br><small>" + esc(x.w) + "</small>" : "") + "</div>").join("") : '<p class="hint" style="text-align:center">Nothing here yet.</p>';
+    $("bList").innerHTML = items.length ? items.map((x) => '<div class="bi">' + (x.h || x.h2 ? "<b>" + esc(x.h || x.h2) + "</b>" : "") + esc(x.d) + (x.w ? "<br><small>" + esc(x.w) + "</small>" : "") + "</div>").join("") : '<p class="hint" style="text-align:center">Nothing here yet.</p>';
   }
-  $("bTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; bTab = b.dataset.k; document.querySelectorAll("#bTabs button").forEach((x) => x.classList.toggle("on", x === b)); renderBrain(); };
+  $("bList").onclick = (e) => { const t = e.target.closest("[data-go]"); if (!t) return; pickTab(t.dataset.go); };
+  function pickTab(k) { bTab = k; document.querySelectorAll("#bTabs button").forEach((x) => x.classList.toggle("on", x.dataset.k === k)); const on = document.querySelector('#bTabs button[data-k="' + k + '"]'); if (on) on.scrollIntoView({ inline: "center", block: "nearest" }); renderBrain(); }
+
+  // ===== the 3D brain: two hemispheres of glowing neurons, coloured by what's stored there; drag to spin, it fires when he learns =====
+  const brain3d = (() => {
+    const cv = $("bCanvas"), ctx = cv.getContext("2d");
+    let pts = [], links = [], ry = 1.35, rx = -0.18, spin = 0.004, drag = null, raf = 0, pulse = 0, sparks = [];
+    function build(cats) {
+      pts = []; links = [];
+      const total = cats.reduce((a, c) => a + Math.max(1, c.n), 0), N = 1100;
+      // a weighted list of colours, so busier parts of the brain have more neurons
+      const pal = []; cats.forEach((c) => { const k = Math.max(4, Math.round((Math.max(1, c.n) / total) * N)); for (let i = 0; i < k; i++) pal.push(c.c); });
+      for (let i = 0; i < N; i++) {
+        const u = Math.random() * Math.PI * 2, v = Math.acos(2 * Math.random() - 1), part = Math.random();
+        let x, y, z;
+        if (part < 0.86) {
+          // the two halves of the cerebrum: long front to back, rounded top, folds on the surface
+          const side = i % 2 ? 1 : -1, fold = 1 + 0.06 * Math.sin(u * 9 + v * 6) + 0.04 * Math.sin(v * 13 + u * 3);
+          x = Math.sin(v) * Math.cos(u) * 0.48 * fold; y = Math.cos(v) * 0.62 * fold; z = Math.sin(v) * Math.sin(u) * 0.92 * fold;
+          if (y < -0.18) y = -0.18 + (y + 0.18) * 0.55;                       // flatter underside
+          if (y < 0 && z > -0.2 && z < 0.45) y -= 0.16 * Math.sin((z + 0.2) / 0.65 * Math.PI) * Math.min(1, -y * 4);   // temporal lobe
+          x = Math.abs(x) * side + side * 0.05;                                // the gap between the halves
+          y += 0.08;
+        } else if (part < 0.97) {
+          // the cerebellum, low at the back
+          x = Math.sin(v) * Math.cos(u) * 0.42; y = Math.cos(v) * 0.17 - 0.42; z = Math.sin(v) * Math.sin(u) * 0.24 - 0.66;
+        } else {
+          // the brain stem
+          const t = Math.random(); x = Math.cos(u) * 0.08; z = Math.sin(u) * 0.08 - 0.28; y = -0.3 - t * 0.5;
+        }
+        pts.push({ x, y, z, c: pal[Math.floor(Math.random() * pal.length)] || "#4fd1ff", r: 0.6 + Math.random() * 1.1, tw: Math.random() * 6.28 });
+      }
+      for (let i = 0; i < 420; i++) { const a = Math.floor(Math.random() * N), b = Math.floor(Math.random() * N); const p = pts[a], q = pts[b]; if (Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.38) links.push([a, b]); }
+    }
+    function frame(t) {
+      raf = requestAnimationFrame(frame);
+      const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+      if (!W) return;
+      if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+      if (!drag) ry += spin;
+      pulse *= 0.96;
+      const cy = Math.cos(ry), sy = Math.sin(ry), cx = Math.cos(rx), sx = Math.sin(rx), S = Math.min(W * 0.42, H * 0.62);
+      const P = pts.map((p) => { const x = p.x * cy + p.z * sy, z0 = -p.x * sy + p.z * cy, y = p.y * cx - z0 * sx, z = p.y * sx + z0 * cx, k = 2.6 / (2.6 + z); return { X: W / 2 + x * S * k, Y: H / 2 - y * S * k - 4, z, k, c: p.c, r: p.r, tw: p.tw }; });
+      ctx.lineWidth = 0.6;
+      for (const [a, b] of links) { const A = P[a], B = P[b], al = 0.10 + 0.25 * pulse; ctx.strokeStyle = "rgba(120,180,255," + al.toFixed(3) + ")"; ctx.beginPath(); ctx.moveTo(A.X, A.Y); ctx.lineTo(B.X, B.Y); ctx.stroke(); }
+      // signals travelling along the links
+      if (links.length && Math.random() < 0.25 + pulse) sparks.push({ l: links[Math.floor(Math.random() * links.length)], f: 0 });
+      sparks = sparks.filter((s) => (s.f += 0.04) < 1);
+      for (const s of sparks) { const A = P[s.l[0]], B = P[s.l[1]]; ctx.fillStyle = "rgba(200,240,255,.9)"; ctx.beginPath(); ctx.arc(A.X + (B.X - A.X) * s.f, A.Y + (B.Y - A.Y) * s.f, 1.6, 0, 7); ctx.fill(); }
+      P.sort((a, b) => b.z - a.z);
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of P) {
+        const depth = Math.max(0.25, Math.min(1, 0.75 - p.z * 0.45)), glow = 0.6 + 0.4 * Math.sin(t / 600 + p.tw) + pulse;
+        ctx.globalAlpha = Math.min(1, depth * glow); ctx.fillStyle = p.c;
+        ctx.beginPath(); ctx.arc(p.X, p.Y, p.r * p.k * (1 + pulse * 0.6), 0, 7); ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+    }
+    cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, ry, rx }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener("pointermove", (e) => { if (!drag) return; ry = drag.ry + (e.clientX - drag.x) * 0.01; rx = Math.max(-1.2, Math.min(1.2, drag.rx + (e.clientY - drag.y) * 0.01)); });
+    cv.addEventListener("pointerup", () => (drag = null)); cv.addEventListener("pointercancel", () => (drag = null));
+    build([{ c: "#4fd1ff", n: 1 }]);
+    return {
+      load: (cats) => build(cats),
+      fire: () => { pulse = 1; },
+      start: () => { if (!raf) raf = requestAnimationFrame(frame); },
+      stop: () => { if (raf) cancelAnimationFrame(raf); raf = 0; },
+    };
+  })();
+  // only animate while the brain is open (saves battery)
+  new MutationObserver(() => ($("brain").classList.contains("show") ? brain3d.start() : brain3d.stop())).observe($("brain"), { attributes: true, attributeFilter: ["class"] });
+  $("bTabs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; pickTab(b.dataset.k); };
   $("bFind").oninput = renderBrain;
   $("bKind").onchange = () => { const k = $("bKind").value; $("bTrigL").hidden = !(k === "skill" || k === "cmd"); $("bTrig").placeholder = k === "cmd" ? 'What you\'ll say, e.g. "gaming time"' : "e.g. Clip my Fortnite wins"; $("bText").placeholder = k === "cmd" ? "What he should do, e.g. open Fortnite, lights purple, Discord on the second monitor" : "Explain it like you would to a friend"; };
   $("bSave").onclick = async () => {
