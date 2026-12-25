@@ -1,2 +1,2 @@
-version=1.3.3
-notes=Only one moving-wallpaper Chrome ever runs (no more pages piling up). Your TV is switched back to the clean home screen if the old one comes up. Hints on app tiles never spill past the tile. Phone app: TV view and TV on/off buttons, timestamps, instant monitor switching, a Your name setting, and the mic no longer puts your phone in call mode.
+version=1.3.4
+notes=Single-screen and TV home: glass widget cards (weather, now playing, friends and controllers). Jarvis switches TV inputs (HDMI) reliably. Apps you open show full screen like a console. The hidden Discord page no longer pops up. The backup AI only loads when it is needed (fewer power spikes). Phone texts sent while the PC was off get done when it is back. Nightly TV restart.
