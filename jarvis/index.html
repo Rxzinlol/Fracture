@@ -93,6 +93,25 @@
   .live { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
   .live.on::before { content:""; width:8px; height:8px; border-radius:50%; background:#e0405a; box-shadow:0 0 6px #e0405a; }
   .vhint { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:rgba(0,0,0,.6); color:#cfd8f5; font-size:12px; padding:5px 10px; border-radius:10px; pointer-events:none; white-space:nowrap; }
+  .m.atpc::after { content:"at your PC"; display:block; font-size:10px; opacity:.6; margin-top:3px; text-align:right; }
+  .vcap { position:absolute; left:12px; right:12px; bottom:44px; margin:auto; max-width:560px; background:rgba(8,12,26,.82); border:1px solid rgba(120,150,255,.25); color:#eaf0ff; font-size:14px; line-height:1.35; padding:9px 12px; border-radius:14px; pointer-events:none; opacity:0; transform:translateY(6px); transition:opacity .25s, transform .25s; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  .vcap.show { opacity:1; transform:none; }
+  .vtools { justify-content:center; position:relative; }
+  .vtools .vb { position:absolute; left:12px; }
+  .vmic { width:58px; height:58px; }
+  .vmic.rec { background:linear-gradient(180deg,#f05a72,#c22d47); animation:pulse 1s infinite; } .vmic.busy { opacity:.6; }
+  .vtip { position:absolute; right:12px; max-width:30%; font-size:11px; color:var(--dim); text-align:right; line-height:1.3; }
+  #shotImg { touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; transition:opacity .15s; }
+  .fsx, .fsmic { position:absolute; z-index:2; } .viewer:not(.fs) .fsx, .viewer:not(.fs) .fsmic { display:none; }
+  .viewer.fs { padding:0; }
+  .viewer.fs .vbar, .viewer.fs .vtools, .viewer.fs .kb { display:none; }
+  .viewer.fs .fsx { display:grid; top:calc(env(safe-area-inset-top) + 10px); right:10px; background:rgba(10,14,30,.6); }
+  .viewer.fs .fsmic { display:grid; right:14px; bottom:calc(env(safe-area-inset-bottom) + 14px); width:52px; height:52px; opacity:.9; }
+  .viewer.fs.rot .fsx { top:auto; bottom:calc(env(safe-area-inset-bottom) + 10px); right:10px; }
+  .viewer.fs.rot .fsmic { right:auto; left:14px; }
+  .viewer.fs.rot .vhint { display:none; }
+  .viewer.fs.rot #shotImg { max-width:none; max-height:none; transform:rotate(90deg); }
+  .viewer.fs.rot .vcap { display:none; }
   .kb { display:none; padding:0 12px 12px; } .kb.show { display:block; }
   .keys { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
   .keys button { padding:10px 4px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:14px -apple-system,system-ui,sans-serif; }
@@ -190,26 +209,27 @@
     <div class="seg" id="monSeg"></div>
     <span class="sp"></span>
     <span class="live" id="shotInfo"></span>
-    <button class="vb" id="shotLive" aria-label="Pause"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></button>
-    <button class="vb" id="shotMon" hidden></button>
+    <button class="vb" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
-  <div class="shotwrap"><img id="shotImg" alt="Your PC's screen"><div id="tapDot"></div><div class="vhint" id="shotHint">Loading your screen…</div></div>
+  <div class="shotwrap" id="shotWrap"><img id="shotImg" alt="Your PC's screen" draggable="false"><div id="tapDot"></div>
+    <div class="vcap" id="vCap"></div>
+    <div class="vhint" id="shotHint">Loading your screen…</div>
+    <button class="vb fsx" id="fsExit" aria-label="Exit full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+    <button class="mic vmic fsmic" id="vTalk2" aria-label="Talk to Jarvis"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  </div>
   <div class="vtools">
-    <div class="seg modes">
-      <button data-mode="click" class="on">Click</button><button data-mode="dblclick">Double</button><button data-mode="rclick">Right</button><button data-mode="move">Move</button>
-    </div>
-    <button class="vb" data-scroll="-3" aria-label="Scroll up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
-    <button class="vb" data-scroll="3" aria-label="Scroll down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
     <button class="vb" id="kbBtn" aria-label="Keyboard"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+    <button class="mic vmic" id="vTalk" aria-label="Talk to Jarvis"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <span class="vtip" id="vTip">Tap the mic and tell Jarvis what to do</span>
   </div>
   <div class="kb" id="kb">
     <div class="row"><input id="typeBox" class="tbox" placeholder="Type on your PC…" autocomplete="off" autocapitalize="off"><button class="rb send" id="typeSend" aria-label="Type it"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></div>
     <div class="keys">
-      <button data-key="enter">Enter</button><button data-key="back">⌫</button><button data-key="esc">Esc</button><button data-key="tab">Tab</button>
+      <button data-key="enter">Enter</button><button data-key="back">⌫</button><button data-key="esc">Esc</button><button data-key="space">Space</button>
       <button data-key="up">↑</button><button data-key="down">↓</button><button data-key="left">←</button><button data-key="right">→</button>
       <button data-key="win">Start</button><button data-key="alttab">Switch app</button><button data-key="desktop">Desktop</button><button data-key="close">Close app</button>
     </div>
-    <a class="crd" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener">Smoother video: Chrome Remote Desktop →</a>
+    <p class="hint">On the picture: tap = click · double tap = double click · hold = right click · drag up/down = scroll</p>
   </div>
 </div>
 
@@ -292,6 +312,7 @@
   }
 
   // ---------- messages from the PC
+  let mirrored = new Set(); try { mirrored = new Set(JSON.parse(store.get("mirrored", "[]"))); } catch (e) {}
   function fromPc(m) {
     lastHeardPc = Date.now(); status("on");
     if (m.name && m.name !== botName) { botName = m.name; store.set("name", botName); showName(); }
@@ -305,12 +326,24 @@
       return;
     }
     if (m.t === "audio" && m.url) { playVoice(m.url); return; }
+    // something said at the PC (by you or by him) - shown here too so the chat stays in sync
+    if (m.t === "pc" && m.text) {
+      mirrored.add(m.text.trim()); store.set("mirrored", JSON.stringify(Array.from(mirrored).slice(-80)));
+      if (m.k === "me") { const el = bubble("me", m.text); el.classList.add("atpc"); history.push({ k: "me", t: m.text, at: Date.now(), pc: 1 }); store.set("chat", JSON.stringify(history.slice(-150))); scroll(); }
+      else { add("him", m.text); caption(m.text); }
+      return;
+    }
     if (m.t === "settings") { showSettings(m); return; }
     if (m.t === "mon") { shotMon = parseInt(m.mon || "0", 10) || 0; return; }
-    if (m.t === "shot") { if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0; if (!$("screen").classList.contains("show")) { $("screen").classList.add("show"); setLive(false); } showShot(m); return; }
+    if (m.t === "shot") {
+      if (m.live && !viewerOpen()) return;                 // leftover live picture after closing
+      if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0;
+      if (!viewerOpen()) openViewer();                     // "show me my screen" from Jarvis opens it (and goes live)
+      showShot(m); return;
+    }
     if (m.t === "say" && m.text) {
       stopTyping();
-      add("him", m.text);
+      add("him", m.text); caption(m.text);
       if (speak && !m.id) say(m.text);            // an older PC sends no voice: the phone reads it
     }
   }
@@ -318,7 +351,16 @@
   function mergeHistory(h) {
     const lines = String(h).split(" || ").map((x) => x.trim()).filter(Boolean);
     let seenH = []; try { seenH = JSON.parse(store.get("histseen", "[]")); } catch (e) {}
-    const fresh = lines.filter((l) => !/\(texted from his phone\)/.test(l) && seenH.indexOf(l) < 0).slice(-6);
+    const bare = (l) => l.replace(/^\[[^\]]+\]\s*/, "").replace(/^(Them|You):\s*/, "").replace(/\[did: [^\]]*\]\s*/g, "").trim();
+    // skip anything already in this chat (his answers to your texts, things synced live) and repeats
+    const have = new Set(history.slice(-60).map((h) => String(h.t).trim())); mirrored.forEach((t) => have.add(t));
+    const fresh = [];
+    for (const l of lines) {
+      const b = bare(l);
+      if (/\(texted from his phone\)/.test(l) || seenH.indexOf(l) >= 0 || have.has(b)) continue;
+      have.add(b); fresh.push(l);
+    }
+    fresh.splice(0, Math.max(0, fresh.length - 6));
     store.set("histseen", JSON.stringify(seenH.concat(lines).slice(-80)));
     if (!fresh.length) return;
     add("pc", "At your PC earlier", true);
@@ -356,7 +398,8 @@
     let obj = { t: "msg", text, spk: speak ? "1" : "0" };
     if (link && VIDEO.test(link)) obj = { t: "learn", url: link, text: text.replace(link, "").trim() };
     typing();
-    try { await send(obj); } catch (e) { stopTyping(); add("pc", "Couldn't send. Check your internet and try again.", true); }
+    // tries again by itself if the relay is busy for a moment
+    if (!(await sendRetry(obj))) { stopTyping(); add("pc", "Couldn't send. Check your internet and try again.", true); }
   }
 
   // ---------- voice: tap the big button and talk - your PC's Jarvis hears it (his own speech engine) and answers in his own voice
@@ -369,6 +412,8 @@
     const t = label || (state === "rec" ? "Listening… tap the mic to send" : state === "busy" ? "Sending…" : "");
     $("talkLabel").textContent = t; $("talkLabel").classList.toggle("show", !!t);
     $("mic").classList.toggle("rec", state === "rec");
+    ["vTalk", "vTalk2"].forEach((id) => { const x = $(id); if (x) { x.classList.toggle("rec", state === "rec"); x.classList.toggle("busy", state === "busy"); } });
+    if ($("vTip")) $("vTip").textContent = state === "rec" ? "Listening…" : state === "busy" ? "Sending…" : "Tap the mic and tell Jarvis what to do";
   }
   let proc = null, srcNode = null, pcmChunks = [], vadTimer = null;
   async function startTalk() {
@@ -552,62 +597,123 @@
   $("pRestart").onclick = () => { if (confirm("Restart your PC? It comes back once Windows signs in.")) send({ t: "power", do: "restart" }).catch(() => {}); };
   $("pCancel").onclick = () => send({ t: "power", do: "cancel" }).catch(() => {});
 
-  // ---------- your PC's screen: a live picture (about one a second) you can tap to control
-  let shotMon = 0, shotMons = 1, liveOn = false, liveUntil = 0, lastShotUrl = null, shotPending = false, shotAt = 0, tapMode = "click";
-  function askShot() {
-    if (!keys || shotPending) return; shotPending = true; shotAt = Date.now();
-    setTimeout(() => { if (Date.now() - shotAt >= 7900) shotPending = false; }, 8000);
-    send({ t: "screen", mon: String(shotMon), w: "1024", q: "45" }).catch(() => (shotPending = false));
+  // ---------- your PC's screen: while it's open the PC sends a new picture by itself every couple of seconds,
+  // so the phone only uses the relay for taps (that's what made taps get lost before)
+  let shotMon = 0, shotMons = 1, liveOn = false, lastShotUrl = null, lastPic = 0, keepTimer = null, imgW = 0, imgH = 0;
+  const viewerOpen = () => $("screen").classList.contains("show");
+  async function sendRetry(o) { for (let i = 0; i < 3; i++) { try { await send(o); return true; } catch (e) { await new Promise((r) => setTimeout(r, 900 * (i + 1))); } } return false; }
+  function startLive() {
+    liveOn = true; $("shotInfo").textContent = "Connecting…"; $("shotInfo").classList.remove("on");
+    sendRetry({ t: "screen", live: "1", mon: String(shotMon), w: "1024", q: "45" });
+    clearInterval(keepTimer);
+    keepTimer = setInterval(() => {
+      if (!viewerOpen()) return;
+      // "still watching" every 30 s - and ask again if pictures stopped coming
+      sendRetry({ t: "screen", live: "1", mon: String(shotMon), w: "1024", q: "45" });
+      if (Date.now() - lastPic > 15000) $("shotInfo").textContent = "Reconnecting…", $("shotInfo").classList.remove("on");
+    }, 30000);
   }
+  function stopLive() { liveOn = false; clearInterval(keepTimer); keepTimer = null; send({ t: "screen", live: "0" }).catch(() => {}); }
   async function showShot(m) {
-    shotPending = false; shotMons = parseInt(m.mons || "1", 10) || 1;
+    shotMons = parseInt(m.mons || "1", 10) || 1;
     if (!okFile(m.url)) return;
     try {
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
       const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
-      $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u;
-      $("shotHint").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " · tap to " + ({ move: "move the mouse", rclick: "right click", dblclick: "double click" }[tapMode] || "click");
+      const im = new Image();
+      im.onload = () => { imgW = im.naturalWidth; imgH = im.naturalHeight; $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u; fitShot(); };
+      im.src = u;
+      lastPic = Date.now(); $("shotInfo").textContent = "Live"; $("shotInfo").classList.add("on");
+      if (!hintShown) { hintShown = true; $("shotHint").textContent = "Tap to click · hold for right click · drag to scroll"; setTimeout(() => ($("shotHint").style.opacity = 0), 4000); }
       buildMons();
     } catch (e) {}
-    // live: the next picture as soon as this one is shown (the relay sets the pace), for up to 5 minutes after the last touch
-    if (liveOn && $("screen").classList.contains("show")) { if (Date.now() > liveUntil) setLive(false); else setTimeout(askShot, 3200); }
   }
-  const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg>';
-  const ICON_PLAY = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>';
-  function setLive(on) {
-    liveOn = on; $("shotLive").innerHTML = on ? ICON_PAUSE : ICON_PLAY;
-    $("shotInfo").textContent = on ? "Live" : "Paused"; $("shotInfo").classList.toggle("on", on);
-    if (on) { liveUntil = Date.now() + 300000; askShot(); }
+  let hintShown = false;
+  // full screen: the picture fills the phone; turned sideways when the phone is held upright
+  function fitShot() {
+    const v = $("screen"), img = $("shotImg");
+    const rot = v.classList.contains("fs") && innerHeight > innerWidth && imgW > imgH;
+    v.classList.toggle("rot", rot);
+    if (rot) { const sc = Math.min(innerHeight / imgW, innerWidth / imgH); img.style.width = imgW * sc + "px"; img.style.height = imgH * sc + "px"; }
+    else { img.style.width = ""; img.style.height = ""; }
   }
-  // one button per monitor (1 = your main screen)
+  function setFs(on) {
+    const v = $("screen"); v.classList.toggle("fs", on);
+    try {
+      if (on) { const r = v.requestFullscreen || v.webkitRequestFullscreen; if (r) r.call(v).catch && r.call(v).catch(() => {}); }
+      else if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    } catch (e) {}
+    try { if (on && screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(() => {}); } catch (e) {}
+    setTimeout(fitShot, 50);
+  }
+  $("fsBtn").onclick = () => setFs(true);
+  $("fsExit").onclick = () => setFs(false);
+  addEventListener("resize", () => viewerOpen() && fitShot());
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("screen").classList.contains("fs") && setTimeout(fitShot, 50); });
+  // one button per monitor (Main = your main screen)
   function buildMons() {
     const seg = $("monSeg"); if (seg.childElementCount === shotMons && seg.dataset.cur == shotMon) return;
     seg.innerHTML = ""; seg.dataset.cur = shotMon; seg.style.display = shotMons > 1 ? "" : "none";
     for (let i = 0; i < shotMons; i++) {
       const b = document.createElement("button"); b.textContent = i === 0 ? "Main" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
-      b.onclick = () => { shotMon = i; seg.dataset.cur = -1; buildMons(); shotPending = false; $("shotHint").textContent = "Loading…"; askShot(); };
+      b.onclick = () => { shotMon = i; seg.dataset.cur = -1; buildMons(); $("shotImg").style.opacity = .5; startLive(); setTimeout(() => ($("shotImg").style.opacity = 1), 2500); };
       seg.appendChild(b);
     }
   }
   $("kbBtn").onclick = () => { const k = $("kb"); k.classList.toggle("show"); $("kbBtn").classList.toggle("on", k.classList.contains("show")); if (k.classList.contains("show")) $("typeBox").focus(); };
-  const touched = () => { liveUntil = Date.now() + 300000; if (!liveOn) setLive(true); };
-  function input(o) { touched(); o.t = "input"; o.mon = String(shotMon); send(o).catch(() => {}); setTimeout(() => { shotPending = false; askShot(); }, 900); }
-  $("shotImg").addEventListener("click", (e) => {
-    const r = $("shotImg").getBoundingClientRect(); if (!r.width) return;
-    const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
-    const d = $("tapDot"); d.style.left = (e.clientX - r.left) + "px"; d.style.top = (e.clientY - r.top) + "px"; d.style.opacity = 1; setTimeout(() => (d.style.opacity = 0), 600);
-    input({ do: tapMode, x: x.toFixed(4), y: y.toFixed(4) });
-    if (tapMode !== "click") { tapMode = "click"; document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === "click")); }
+  function input(o) { o.t = "input"; o.mon = String(shotMon); sendRetry(o).then((ok) => { if (!ok) flashHint("Couldn't reach your PC - try again"); }); }
+  function flashHint(t) { const h = $("shotHint"); h.textContent = t; h.style.opacity = 1; clearTimeout(flashHint.t); flashHint.t = setTimeout(() => (h.style.opacity = 0), 2200); }
+  // where on the PC's screen a finger is (0..1), also when the picture is turned sideways
+  function picPoint(cx, cy) {
+    const r = $("shotImg").getBoundingClientRect(); if (!r.width) return null;
+    let x = (cx - r.left) / r.width, y = (cy - r.top) / r.height;
+    if ($("screen").classList.contains("rot")) { const t = x; x = y; y = 1 - t; }
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x, y, dx: cx - r.left, dy: cy - r.top };
+  }
+  function dot(p) { const d = $("tapDot"), w = $("shotWrap").getBoundingClientRect(), r = $("shotImg").getBoundingClientRect(); d.style.left = (r.left - w.left + p.dx) + "px"; d.style.top = (r.top - w.top + p.dy) + "px"; d.style.opacity = 1; setTimeout(() => (d.style.opacity = 0), 500); }
+  // gestures: tap = click, double tap = double click, hold = right click, drag = scroll
+  let g = null, lastTap = null, tapTimer = null;
+  const img = $("shotImg");
+  img.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); const p = picPoint(e.clientX, e.clientY); if (!p) return;
+    g = { p, x0: e.clientX, y0: e.clientY, last: e.clientY, lastX: e.clientX, scrolled: false, held: false };
+    g.hold = setTimeout(() => { if (!g || g.scrolled) return; g.held = true; dot(p); try { navigator.vibrate && navigator.vibrate(20); } catch (x) {} input({ do: "rclick", x: p.x.toFixed(4), y: p.y.toFixed(4) }); }, 550);
   });
-  document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { tapMode = b.dataset.mode; document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b)); }));
-  document.querySelectorAll("[data-scroll]").forEach((b) => (b.onclick = () => input({ do: "scroll", dy: b.dataset.scroll })));
+  img.addEventListener("pointermove", (e) => {
+    if (!g) return;
+    const rot = $("screen").classList.contains("rot");
+    const moved = rot ? g.lastX - e.clientX : e.clientY - g.last;       // finger down the picture = scroll up (like a phone)
+    if (!g.scrolled && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 14) { g.scrolled = true; clearTimeout(g.hold); }
+    if (g.scrolled && Math.abs(moved) > 38) {
+      const n = Math.max(-5, Math.min(5, Math.round(moved / 38)));
+      input({ do: "scroll", dy: String(-n), x: g.p.x.toFixed(4), y: g.p.y.toFixed(4) });
+      g.last = e.clientY; g.lastX = e.clientX;
+    }
+  });
+  const endG = (e) => {
+    if (!g) return; clearTimeout(g.hold); const t = g; g = null;
+    if (t.scrolled || t.held || (e && e.type === "pointercancel")) return;
+    dot(t.p);
+    if (lastTap && Date.now() - lastTap.at < 320 && Math.hypot(t.p.x - lastTap.p.x, t.p.y - lastTap.p.y) < 0.04) {
+      clearTimeout(tapTimer); lastTap = null; input({ do: "dblclick", x: t.p.x.toFixed(4), y: t.p.y.toFixed(4) }); return;
+    }
+    lastTap = { p: t.p, at: Date.now() };
+    tapTimer = setTimeout(() => { lastTap = null; input({ do: "click", x: t.p.x.toFixed(4), y: t.p.y.toFixed(4) }); }, 300);
+  };
+  img.addEventListener("pointerup", endG); img.addEventListener("pointercancel", endG);
+  img.addEventListener("contextmenu", (e) => e.preventDefault());
   document.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => input({ do: "key", key: b.dataset.key })));
   const typeIt = () => { const v = $("typeBox").value; if (!v) return; $("typeBox").value = ""; input({ do: "type", text: v }); };
   $("typeSend").onclick = typeIt; $("typeBox").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });
-  $("screenBtn").onclick = () => { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; shotPending = false; setLive(true); };
-  $("shotClose").onclick = () => { $("screen").classList.remove("show"); liveOn = false; $("kb").classList.remove("show"); $("kbBtn").classList.remove("on"); };
-  $("shotLive").onclick = () => setLive(!liveOn);
-  $("shotMon").onclick = () => { shotMon = (shotMon + 1) % Math.max(1, shotMons); shotPending = false; askShot(); };
+  // talk to Jarvis while watching - his answer shows over the picture
+  $("vTalk").onclick = $("vTalk2").onclick = () => $("talk").onclick();
+  let capTimer = null;
+  function caption(t) { if (!viewerOpen()) return; const c = $("vCap"); c.textContent = t; c.classList.add("show"); clearTimeout(capTimer); capTimer = setTimeout(() => c.classList.remove("show"), Math.min(14000, 3500 + t.length * 55)); }
+  function openViewer() { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; $("shotHint").style.opacity = 1; startLive(); }
+  $("screenBtn").onclick = openViewer;
+  $("shotClose").onclick = () => { setFs(false); $("screen").classList.remove("show"); stopLive(); $("kb").classList.remove("show"); $("kbBtn").classList.remove("on"); };
+  document.addEventListener("visibilitychange", () => { if (!viewerOpen()) return; if (document.hidden) stopLive(); else startLive(); });
 
   // ---------- menu
   $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
@@ -624,7 +730,7 @@
 
   // ---------- start
   showName(); toggleSpeak(speak);
-  for (const h of history) bubble(h.k, h.t);
+  for (const h of history) { const el = bubble(h.k, h.t); if (h.pc) el.classList.add("atpc"); }
   scroll();
   // opened from the QR code on the PC: the code rides in the #fragment (never sent to any server) - connect right away
   const hp = (location.hash.match(/[#&]p=([A-Za-z0-9-]{16,19})/) || [])[1];

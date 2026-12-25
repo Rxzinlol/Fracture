@@ -6439,7 +6439,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.3.1";
+        public const string Version = "1.3.2";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -9079,7 +9079,8 @@ Write-Output 'FILES OK'
             }
             // all the brains work together: the first one starts, and if it hasn't answered in a moment the next one starts too -
             // whichever answers first wins (fast like the quick brain, never stuck when one is slow or down)
-            int hedge = hedgeOverride > 0 ? hedgeOverride : smart ? 7000 : 1400;
+            // Gemini (the cheap one) gets 3 s on a quick request before a paid brain is asked too
+            int hedge = hedgeOverride > 0 ? hedgeOverride : smart ? 7000 : (ready.Count > 0 && ready[0] == "gemini" ? 3000 : 1400);
             int start = Environment.TickCount, asked = start;
             bool wantSmart = smart; string wantModel = forceModel;      // ThreadStatic: the brain threads below must be told
             object lk = new object(); string won = null, winner = null; int running = 0; int next = 0;
@@ -9087,7 +9088,7 @@ Write-Output 'FILES OK'
             while (true)
             {
                 lock (lk) { if (won != null) break; }
-                if (next < ready.Count && (running == 0 || next == 1 && Environment.TickCount - start >= hedge || next >= 2 && Environment.TickCount - start >= hedge * 2))
+                if (next < ready.Count && (running == 0 || next == 1 && Environment.TickCount - start >= hedge || next >= 2 && running == 0))       // a third brain only once the first two have failed (not just slow)
                 {
                     string who = ready[next++];
                     lock (lk) running++;
@@ -9446,7 +9447,7 @@ Write-Output 'FILES OK'
             {
                 string brain = Brain; bool over = OverBudget;
                 if ((act || smart) && over) { Log.Write("ai: today's budget ($" + Budget.ToString("0.00") + ") is used up - skipped a big request"); BudgetHit = true; return null; }
-                string first = forceModel != null ? forceModel : act ? (brain == "max" ? "claude-opus-5-6" : "claude-sonnet-5-6") : smart ? (brain == "saver" ? "claude-sonnet-5-6" : "claude-opus-5-6") : (brain == "saver" ? "claude-haiku-5-5" : null);
+                string first = forceModel != null ? forceModel : act ? (brain == "max" ? "claude-opus-5-6" : "claude-sonnet-5-6") : smart ? (brain == "saver" ? "claude-sonnet-5-6" : "claude-opus-5-6") : (brain == "max" ? null : "claude-haiku-5-5");     // plain chat: the cheapest Claude
                 string model = first != null ? (attempt == 0 ? first : Models[(modelIdx + attempt - 1) % Models.Length]) : Models[(modelIdx + attempt) % Models.Length];
                 string content = J(user);
                 if (jpegB64 != null)
@@ -15838,6 +15839,8 @@ Write-Output 'FILES OK'
             }
             return null;
         }
+        // Claude Code is signed in to his Claude plan: its jobs are paid by the plan, not by the API budget
+        static bool ClaudePlan { get { try { return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude\\.credentials.json")); } catch (Exception) { return false; } } }
         void WatchAndLearn(string asked) { Match lk = Regex.Match(asked ?? "", "https?://\\S+"); if (lk.Success) WatchAndLearn(asked.Replace(lk.Value, "").Trim(), lk.Value); else WatchAndLearn(asked, null); }
         void WatchAndLearn(string asked, string forceUrl)
         {
@@ -16954,6 +16957,18 @@ Write-Output 'FILES OK'
         bool friendsHooked;
         // ===== PHONE: commands from the Klyne phone app. Replies go back to whichever device he used last (phone or PC) =====
         bool phoneHooked, phoneCmd; int phoneUntil;
+        // what he says at the PC and what Jarvis answers there also shows in the phone app's chat (text only, no voice)
+        void PhoneMirror(string who, string text)
+        {
+            try
+            {
+                if (!PhoneLink.Paired || string.IsNullOrEmpty(text)) return;
+                if (text.Length > 600) text = text.Substring(0, 600);
+                string t = text;
+                new Thread(delegate() { try { PhoneLink.Send(JarvisFriends.Json("t", "pc", "k", who, "text", t)); } catch (Exception) { } }) { IsBackground = true }.Start();
+            }
+            catch (Exception) { }
+        }
         bool PhoneActive { get { return phoneUntil != 0 && Environment.TickCount - phoneUntil < 0; } }
         void PhoneHook()
         {
@@ -17000,9 +17015,12 @@ Write-Output 'FILES OK'
                 int mo; int.TryParse(VoiceAi.Field(json, "mon"), out mo);
                 int sw; if (!int.TryParse(VoiceAi.Field(json, "w"), out sw) || sw < 320 || sw > 1920) sw = 1280;
                 int sq; if (!int.TryParse(VoiceAi.Field(json, "q"), out sq) || sq < 20 || sq > 90) sq = 55;
+                string lv = VoiceAi.Field(json, "live");
+                if (lv == "1") { LiveStart(mo, sw, sq); return; }
+                if (lv == "0") { liveUntil = 0; Log.Write("phone: live screen off"); return; }
                 PhoneScreen(mo, sw, sq); return;
             }
-            if (t == "input") { Log.Write("phone control: " + VoiceAi.Field(json, "do")); PhoneInput(json); return; }
+            if (t == "input") { Log.Write("phone control: " + VoiceAi.Field(json, "do")); PhoneInput(json); if (liveRunning) { liveUntil = Environment.TickCount + 90000; liveNow = true; } return; }
             if (t == "power") { PhonePower(VoiceAi.Field(json, "do")); return; }
             if (t == "voice")
             {
@@ -17244,6 +17262,66 @@ Write-Output 'FILES OK'
                 }
                 catch (Exception ex) { Log.Write("phone: screen - " + ex.Message); }
             }) { IsBackground = true }.Start();
+        }
+
+        // ===== LIVE SCREEN: the PC keeps sending pictures by itself while the phone watches, so the phone only
+        // talks to the relay for taps (asking for every picture used up the phone's relay allowance and taps got dropped)
+        volatile int liveMon = 0, liveW = 1024, liveQ = 45, liveUntil = 0; volatile bool liveRunning = false, liveNow = false;
+        void LiveStart(int mon, int w, int q)
+        {
+            liveMon = mon; liveW = w; liveQ = q; liveUntil = Environment.TickCount + 90000; liveNow = true;   // the phone says "still watching" every 30 s
+            if (liveRunning) return;
+            liveRunning = true; Log.Write("phone: live screen on (monitor " + (mon + 1) + ")");
+            new Thread(delegate()
+            {
+                int gap = 2500;
+                try
+                {
+                    while (Environment.TickCount - liveUntil < 0)
+                    {
+                        int started = Environment.TickCount;
+                        try
+                        {
+                            Rectangle[] all = OrderedScreens(); int m = liveMon;
+                            Rectangle b = m >= 0 && m < all.Length ? all[m] : scr;
+                            byte[] jpg = ShotJpg(b, liveW, liveQ);
+                            string url = PhoneLink.Upload(jpg);
+                            if (url != null) { PhoneLink.Send(JarvisFriends.Json("t", "shot", "url", url, "mon", m.ToString(), "mons", all.Length.ToString(), "live", "1")); gap = 2500; }
+                            else gap = Math.Min(10000, gap + 2500);        // the relay is busy: slow down instead of failing
+                        }
+                        catch (Exception ex) { Log.Write("phone: live screen - " + ex.Message); gap = Math.Min(10000, gap + 2500); }
+                        shotLastAt = Environment.TickCount;
+                        liveNow = false;
+                        // wait for the next picture, but go early (not before 1.2 s) right after a tap so he sees the result
+                        while (Environment.TickCount - started < gap && Environment.TickCount - liveUntil < 0)
+                        { Thread.Sleep(100); if (liveNow && Environment.TickCount - started > 1200) break; }
+                    }
+                }
+                finally { liveRunning = false; Log.Write("phone: live screen stopped"); }
+            }) { IsBackground = true }.Start();
+        }
+        byte[] ShotJpg(Rectangle b, int maxW, long quality)
+        {
+            int w = Math.Min(maxW, b.Width), h = (int)((long)b.Height * w / b.Width);
+            using (Bitmap full = new Bitmap(b.Width, b.Height))
+            {
+                using (Graphics g = Graphics.FromImage(full))
+                {
+                    g.CopyFromScreen(b.Location, Point.Empty, b.Size);
+                    Point cp = Cursor.Position;
+                    if (b.Contains(cp)) using (Pen pk = new Pen(Color.Black, 3)) using (SolidBrush wb = new SolidBrush(Color.White))
+                    { int x = cp.X - b.X, y = cp.Y - b.Y, k = Math.Max(14, b.Width / 90); Point[] arrow = { new Point(x, y), new Point(x, y + k * 2), new Point(x + k / 2, y + k * 3 / 2), new Point(x + k, y + k * 2 + k / 2), new Point(x + k + k / 3, y + k * 2), new Point(x + k * 3 / 4, y + k * 3 / 2), new Point(x + k + k / 2, y + k * 3 / 2) }; g.FillPolygon(wb, arrow); g.DrawPolygon(pk, arrow); }
+                }
+                using (Bitmap small = new Bitmap(w, h))
+                {
+                    using (Graphics g2 = Graphics.FromImage(small)) { g2.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear; g2.DrawImage(full, 0, 0, w, h); }
+                    System.Drawing.Imaging.ImageCodecInfo codec = null;
+                    foreach (System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") codec = c;
+                    System.Drawing.Imaging.EncoderParameters ep = new System.Drawing.Imaging.EncoderParameters(1);
+                    ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                    using (MemoryStream ms = new MemoryStream()) { small.Save(ms, codec, ep); return ms.ToArray(); }
+                }
+            }
         }
 
         // ===== REMOTE CONTROL from the phone app: tap = click, right click, double click, scroll, typing, keys =====
@@ -20139,6 +20217,7 @@ Write-Output 'FILES OK'
             }
             lastHeard = text;
             Log.Write("voice command: " + text);
+            if (!phoneCmd) PhoneMirror("me", text);
             // remember EVERYTHING he says, even commands handled without the AI (lights, music, "you're stupid"...), so the next reply knows
             if (!text.StartsWith("__"))
             {
@@ -20926,7 +21005,8 @@ Write-Output 'FILES OK'
         void ClaudeHelp(string task, string resume)
         {
             task = (task ?? "").Trim(); if (task.Length == 0) return;
-            if (VoiceAi.OverBudget) { Say("I've hit today's AI budget, so the big jobs have to wait. Say raise your budget if you want it now"); return; }
+            // Claude Code signed in to his Claude plan runs on the plan (and its extra usage), not the API budget
+            if (VoiceAi.OverBudget && !ClaudePlan) { Say("I've hit today's AI budget, so the big jobs have to wait. Say raise your budget if you want it now"); return; }
             if (claudeBusy)
             {
                 lock (claudeQueue) claudeQueue.Add(new string[] { task, resume, quietClaude ? "q" : "", silentNext ? "s" : "", chatJobNext ? "c" : "" });
@@ -21006,7 +21086,7 @@ Write-Output 'FILES OK'
                         lock (ob) outS = ob.ToString(); lock (eb) errS = eb.ToString();
                     }
                     Match cm = Regex.Match(outS, "\"total_cost_usd\"\\s*:\\s*([0-9.]+)");
-                    double cost; if (cm.Success && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out cost)) VoiceAi.AddSpend(cost, "claude code");
+                    double cost; if (cm.Success && !ClaudePlan && double.TryParse(cm.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out cost)) VoiceAi.AddSpend(cost, "claude code");
                     string sid = Regex.Match(outS, "\"session_id\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
                     if (sid.Length > 0) try { File.AppendAllText(Path.Combine(Log.Dir, "jarvis-sessions.txt"), sid + "\r\n"); } catch (Exception) { }
                     if (sid.Length > 0 && fromChat) { chatSid = sid; chatSidAt = Environment.TickCount; }
@@ -23359,6 +23439,7 @@ Write-Output 'FILES OK'
                 lock (stepLk) if (stepOut != null) stepOut.Add(s);
                 aiThinking = false; return;
             }
+            PhoneMirror("him", s);
             if (s.TrimEnd().EndsWith("?") && (pendingAction != null || pendingScript != null || taskWaiting || devAsk != null)) CallIfNoAnswer(s);
             lock (stepLk) if (stepOut != null) stepOut.Add(s);
             aiThinking = false;
@@ -23449,6 +23530,7 @@ Write-Output 'FILES OK'
             aiThinking = false;
             // he asked from his phone: the answer goes there (no speaking or listening on the PC)
             if (PhoneActive) { PhoneSay(a); phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil; return; }
+            PhoneMirror("him", a);
             if (OrbOn) { try { Orb().Say(a); } catch (Exception) { ShowToast(a); } }
             else ShowToast((lastHeard.Length > 0 ? lastHeard.TrimEnd('?', '.') + "?" : "Klyne") + "  -  " + a);
             toastUntil = Environment.TickCount + Math.Max(6000, a.Length * 70);

@@ -1,2 +1,2 @@
-version=1.3.1
-notes=Jarvis no longer says a task is happening when a step failed (for example when his daily AI budget is used up). Plus everything from 1.3.0: control your PC from the phone app on any monitor, the cleaner app, and remote desktop setup help.
+version=1.3.2
+notes=Phone app: your PC screen streams by itself now, taps work reliably (tap = click, double tap, hold = right click, drag = scroll), a full-screen button, talk to Jarvis while watching, and everything you say to Jarvis at the PC shows in the phone chat too. Big jobs (videos, job applications) run on your Claude plan instead of the daily AI budget, and plain chat uses cheaper brains.
