@@ -251,7 +251,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.6";
+  const APP_VERSION = "1.3.7";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -461,13 +461,23 @@
     if ($("vTip")) $("vTip").textContent = state === "rec" ? "Listening…" : state === "busy" ? "Sending…" : "Tap the mic and tell Jarvis what to do";
   }
   let proc = null, srcNode = null, pcmChunks = [], vadTimer = null;
+  // hand the microphone back as soon as you stop talking, so the phone goes back to normal sound right away
+  function releaseMic() {
+    try { if (micStream) micStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    micStream = null;
+    try { if (recCtx) recCtx.close(); } catch (e) {}
+    recCtx = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+  }
   async function startTalk() {
     if (!keys) return;
     unlockAudio(); if (!speak) toggleSpeak(true);
     try {
       recCtx = recCtx || new (window.AudioContext || window.webkitAudioContext)();
       if (recCtx.state === "suspended") await recCtx.resume();
-      if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      // no "voice call" processing: on iPhone that switches the whole phone into call mode (quiet, call-style audio)
+      try { if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; } catch (e) {}
+      if (!micStream || !micStream.active) micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch (e) { add("pc", "I need the microphone. Allow it in Settings > Safari > Microphone (or for this app), then try again.", true); return; }
     // the raw microphone sound, straight from the audio engine (no recording format to decode later)
     pcmChunks = []; let spoke = false, quietSince = 0, noise = 0.008; const t0 = performance.now();
@@ -495,6 +505,7 @@
     clearInterval(vadTimer); vadTimer = null;
     try { srcNode.disconnect(); proc.disconnect(); } catch (e) {}
     const rate = recCtx.sampleRate, chunks = pcmChunks; pcmChunks = []; proc = null; srcNode = null;
+    releaseMic();
     if (cancel) { talkUi("idle", "Didn't hear anything - tap to try again"); setTimeout(() => recState === "idle" && talkUi("idle"), 2500); return; }
     sendVoice(chunks, rate);
   }
