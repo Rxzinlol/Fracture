@@ -169,6 +169,8 @@
 (() => {
   "use strict";
   const RELAY = "https://ntfy.envs.net/";
+  const FILE_HOSTS = [RELAY, "https://push.tchncs.de/"];          // a second relay for voice clips and pictures
+  const okFile = (u) => typeof u === "string" && u.length < 200 && FILE_HOSTS.some((h) => u.startsWith(h + "file/"));
   const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const $ = (id) => document.getElementById(id);
   const te = new TextEncoder(), td = new TextDecoder();
@@ -394,13 +396,16 @@
     return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-CBC", iv: data.subarray(0, 16) }, keys.aes, data.subarray(16)));
   }
   async function uploadFile(bytes) {
-    const r = await fetch(RELAY + filesTopic, { method: "PUT", body: await sealBytes(bytes), headers: { Filename: "v.bin" } });
-    const j = await r.json(); if (!j.attachment || !j.attachment.url) throw new Error("upload " + r.status); return j.attachment.url;
+    const body = await sealBytes(bytes); let err = "upload";
+    for (const h of FILE_HOSTS) {
+      try { const r = await fetch(h + filesTopic, { method: "PUT", body, headers: { Filename: "v.bin" } }); const j = await r.json(); if (j.attachment && j.attachment.url) return j.attachment.url; err = "upload " + r.status; } catch (e) { err = e.message; }
+    }
+    throw new Error(err);
   }
   // his voice: plays as soon as it arrives (one at a time)
   const voiceQueue = []; let playing = false;
   async function playVoice(url) {
-    if (!speak || !url.startsWith(RELAY + "file/")) return;
+    if (!speak || !okFile(url)) return;
     try {
       const b = await openBytes(new Uint8Array(await (await fetch(url)).arrayBuffer())); if (!b) return;
       voiceQueue.push(URL.createObjectURL(new Blob([b], { type: "audio/wav" }))); if (!playing) nextVoice();
@@ -502,7 +507,7 @@
   function askShot() { if (!keys || shotPending) return; shotPending = true; setTimeout(() => (shotPending = false), 8000); send({ t: "screen", mon: String(shotMon) }).catch(() => (shotPending = false)); }
   async function showShot(m) {
     shotPending = false; shotMons = parseInt(m.mons || "1", 10) || 1;
-    if (!m.url || !m.url.startsWith(RELAY + "file/")) return;
+    if (!okFile(m.url)) return;
     try {
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
       const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
