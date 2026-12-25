@@ -76,7 +76,11 @@
   .btn.small { padding:9px; font-size:14px; margin-top:8px; }
   .shotcard { max-width:min(96vw,1100px); padding:12px; }
   .shotbar { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; } .shotbar .sp { flex:1; } .shotbar span { color:var(--dim); font-size:13px; }
-  #shotImg { width:100%; border-radius:12px; background:#000; display:block; min-height:120px; }
+  .shotwrap { position:relative; } #shotImg { width:100%; border-radius:12px; background:#000; display:block; min-height:120px; touch-action:manipulation; cursor:crosshair; }
+  #tapDot { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 2px #3d8bff; pointer-events:none; opacity:0; transition:opacity .5s; }
+  .ctl { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .ctl .chip { padding:6px 10px; font-size:13px; } .chip.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .tbox { flex:1; min-width:0; padding:10px 14px; border-radius:21px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:15px -apple-system,system-ui,sans-serif; outline:none; }
+  #screen .row { margin-top:8px; }
   .steps { text-align:left; color:var(--dim); font-size:14px; margin:14px 0 0; padding-left:20px; } .steps b { color:var(--text); }
 </style>
 </head>
@@ -159,8 +163,18 @@
 <div class="sheet" id="screen">
   <div class="card wide shotcard">
     <div class="shotbar"><b>Your PC</b><span id="shotInfo"></span><span class="sp"></span>
-      <button class="chip" id="shotMon">Other screen</button><button class="chip" id="shotLive">Live: off</button><button class="chip" id="shotClose">Close</button></div>
-    <img id="shotImg" alt="Your PC's screen">
+      <button class="chip" id="shotMon">Other screen</button><button class="chip" id="shotLive">⏸ Pause</button><button class="chip" id="shotClose">Close</button></div>
+    <div class="shotwrap"><img id="shotImg" alt="Your PC's screen"><div id="tapDot"></div></div>
+    <div class="ctl">
+      <button class="chip on" data-mode="click">👆 Click</button><button class="chip" data-mode="dblclick">Double</button><button class="chip" data-mode="rclick">Right click</button><button class="chip" data-mode="move">Move only</button>
+      <button class="chip" data-scroll="-3">▲ Scroll</button><button class="chip" data-scroll="3">▼ Scroll</button>
+    </div>
+    <div class="ctl">
+      <button class="chip" data-key="enter">Enter</button><button class="chip" data-key="back">⌫</button><button class="chip" data-key="esc">Esc</button><button class="chip" data-key="tab">Tab</button>
+      <button class="chip" data-key="up">↑</button><button class="chip" data-key="down">↓</button><button class="chip" data-key="left">←</button><button class="chip" data-key="right">→</button>
+      <button class="chip" data-key="win">⊞ Start</button><button class="chip" data-key="alttab">Switch app</button><button class="chip" data-key="desktop">Desktop</button><button class="chip" data-key="close">Close app</button>
+    </div>
+    <div class="row"><input id="typeBox" class="tbox" placeholder="Type on your PC…" autocomplete="off" autocapitalize="off"><button class="rb send" id="typeSend" aria-label="Type it">➤</button></div>
     <p class="hint" id="shotHint">Loading your screen…</p>
   </div>
 </div>
@@ -502,9 +516,13 @@
   $("pRestart").onclick = () => { if (confirm("Restart your PC? It comes back once Windows signs in.")) send({ t: "power", do: "restart" }).catch(() => {}); };
   $("pCancel").onclick = () => send({ t: "power", do: "cancel" }).catch(() => {});
 
-  // ---------- your PC's screen (a fresh picture when you open it; Live refreshes it every few seconds for up to 3 minutes)
-  let shotMon = 0, shotMons = 1, liveOn = false, liveUntil = 0, liveTimer = null, lastShotUrl = null, shotPending = false;
-  function askShot() { if (!keys || shotPending) return; shotPending = true; setTimeout(() => (shotPending = false), 8000); send({ t: "screen", mon: String(shotMon) }).catch(() => (shotPending = false)); }
+  // ---------- your PC's screen: a live picture (about one a second) you can tap to control
+  let shotMon = 0, shotMons = 1, liveOn = false, liveUntil = 0, lastShotUrl = null, shotPending = false, shotAt = 0, tapMode = "click";
+  function askShot() {
+    if (!keys || shotPending) return; shotPending = true; shotAt = Date.now();
+    setTimeout(() => { if (Date.now() - shotAt >= 7900) shotPending = false; }, 8000);
+    send({ t: "screen", mon: String(shotMon), w: "1024", q: "45" }).catch(() => (shotPending = false));
+  }
   async function showShot(m) {
     shotPending = false; shotMons = parseInt(m.mons || "1", 10) || 1;
     if (!okFile(m.url)) return;
@@ -512,19 +530,32 @@
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
       const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
       $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u;
-      $("shotHint").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+      $("shotHint").textContent = (liveOn ? "Live · " : "Paused · ") + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " · tap the picture to " + (tapMode === "move" ? "move the mouse" : tapMode === "rclick" ? "right click" : tapMode === "dblclick" ? "double click" : "click");
       $("shotInfo").textContent = shotMons > 1 ? "Screen " + (shotMon + 1) + " of " + shotMons : "";
       $("shotMon").style.display = shotMons > 1 ? "" : "none";
     } catch (e) {}
+    // live: the next picture as soon as this one is shown (the relay sets the pace), for up to 5 minutes after the last touch
+    if (liveOn && $("screen").classList.contains("show")) { if (Date.now() > liveUntil) setLive(false); else setTimeout(askShot, 350); }
   }
-  function setLive(on) {
-    liveOn = on; $("shotLive").textContent = "Live: " + (on ? "on" : "off"); clearInterval(liveTimer); liveTimer = null;
-    if (on) { liveUntil = Date.now() + 180000; liveTimer = setInterval(() => { if (Date.now() > liveUntil || $("screen").className.indexOf("show") < 0) setLive(false); else askShot(); }, 3000); }
-  }
-  $("screenBtn").onclick = () => { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; askShot(); };
-  $("shotClose").onclick = () => { $("screen").classList.remove("show"); setLive(false); };
+  function setLive(on) { liveOn = on; $("shotLive").textContent = on ? "⏸ Pause" : "▶ Live"; if (on) { liveUntil = Date.now() + 300000; askShot(); } }
+  const touched = () => { liveUntil = Date.now() + 300000; if (!liveOn) setLive(true); };
+  function input(o) { touched(); o.t = "input"; o.mon = String(shotMon); send(o).catch(() => {}); setTimeout(askShot, 450); }
+  $("shotImg").addEventListener("click", (e) => {
+    const r = $("shotImg").getBoundingClientRect(); if (!r.width) return;
+    const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    const d = $("tapDot"); d.style.left = (e.clientX - r.left) + "px"; d.style.top = (e.clientY - r.top) + "px"; d.style.opacity = 1; setTimeout(() => (d.style.opacity = 0), 600);
+    input({ do: tapMode, x: x.toFixed(4), y: y.toFixed(4) });
+    if (tapMode !== "click") { tapMode = "click"; document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === "click")); }
+  });
+  document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { tapMode = b.dataset.mode; document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b)); }));
+  document.querySelectorAll("[data-scroll]").forEach((b) => (b.onclick = () => input({ do: "scroll", dy: b.dataset.scroll })));
+  document.querySelectorAll("[data-key]").forEach((b) => (b.onclick = () => input({ do: "key", key: b.dataset.key })));
+  const typeIt = () => { const v = $("typeBox").value; if (!v) return; $("typeBox").value = ""; input({ do: "type", text: v }); };
+  $("typeSend").onclick = typeIt; $("typeBox").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });
+  $("screenBtn").onclick = () => { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; shotPending = false; setLive(true); };
+  $("shotClose").onclick = () => { $("screen").classList.remove("show"); liveOn = false; };
   $("shotLive").onclick = () => setLive(!liveOn);
-  $("shotMon").onclick = () => { shotMon = (shotMon + 1) % Math.max(1, shotMons); askShot(); };
+  $("shotMon").onclick = () => { shotMon = (shotMon + 1) % Math.max(1, shotMons); shotPending = false; askShot(); };
 
   // ---------- menu
   $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
