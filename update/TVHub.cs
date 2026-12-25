@@ -6731,22 +6731,48 @@ while ($true) {
             Stop();
             lastStart = Environment.TickCount; Starts++;
             if (string.IsNullOrEmpty(chrome) || !File.Exists(chrome)) return;
+            string args = "--user-data-dir=\"" + Profile + "\" --no-first-run --no-default-browser-check --disable-extensions --disable-sync" +
+                          " --disable-background-networking --disable-component-update --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints" +
+                          " --autoplay-policy=no-user-gesture-required --mute-audio --noerrdialogs --disable-session-crashed-bubble --hide-crash-restore-bubble" +
+                          " --renderer-process-limit=1 --allow-file-access-from-files --window-position=" + scr.X + "," + scr.Y + " --window-size=" + scr.Width + "," + scr.Height +
+                          " --kiosk \"" + url + "\"";
+            Url = url; Wnd = IntPtr.Zero; Shown = false; startedAt = Environment.TickCount;
+            string prof = Profile; bool desk = Desktop;
+            new Thread(delegate()
+            {
+                try
+                {
+                    // a wallpaper Chrome left over (Klyne restarted, or the window got lost) would get ANOTHER page added to it
+                    // every time - that's how 20 wallpaper pages piled up. Close Klyne's own wallpaper Chrome first, so there's only ever one.
+                    int closed = CloseProfileChrome(prof);
+                    if (closed > 0) { Log.Write("live wallpaper: closed " + closed + " leftover wallpaper Chrome" + (closed > 1 ? "s" : "")); Thread.Sleep(600); }
+                    ProcessStartInfo psi = new ProcessStartInfo(chrome, args);
+                    psi.UseShellExecute = false;
+                    Process np = Process.Start(psi);
+                    try { np.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
+                    proc = np;
+                    if (!desk) Win.ExcludePid = np.Id; else DesktopPid = np.Id;      // marked right away: the main wallpaper can't grab it while both start together
+                    Log.Write("live wallpaper: " + url);
+                }
+                catch (Exception ex) { Log.Write("live wallpaper start: " + ex.Message); proc = null; }
+            }) { IsBackground = true }.Start();
+        }
+        // closes the Chrome that uses this wallpaper profile (only Klyne's own wallpaper profile folders - never his normal Chrome)
+        static int CloseProfileChrome(string profile)
+        {
             try
             {
-                string args = "--user-data-dir=\"" + Profile + "\" --no-first-run --no-default-browser-check --disable-extensions --disable-sync" +
-                              " --disable-background-networking --disable-component-update --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints" +
-                              " --autoplay-policy=no-user-gesture-required --mute-audio --noerrdialogs --disable-session-crashed-bubble --hide-crash-restore-bubble" +
-                              " --renderer-process-limit=1 --allow-file-access-from-files --window-position=" + scr.X + "," + scr.Y + " --window-size=" + scr.Width + "," + scr.Height +
-                              " --kiosk \"" + url + "\"";
-                ProcessStartInfo psi = new ProcessStartInfo(chrome, args);
-                psi.UseShellExecute = false;
-                proc = Process.Start(psi);
-                try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
-                if (!Desktop) Win.ExcludePid = proc.Id; else DesktopPid = proc.Id;      // marked right away: the main wallpaper can't grab it while both start together
-                Url = url; Wnd = IntPtr.Zero; Shown = false; startedAt = Environment.TickCount;
-                Log.Write("live wallpaper: " + url);
+                string want = profile.Replace("'", "''");
+                string cmd = "$n=0; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '--type=' -and $_.CommandLine.Contains('--user-data-dir=\"" + want.Replace("\"", "") + "\"') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n";
+                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd)));
+                si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true;
+                using (Process p = Process.Start(si))
+                {
+                    string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(15000);
+                    int n; return int.TryParse(o.Trim(), out n) ? n : 0;
+                }
             }
-            catch (Exception ex) { Log.Write("live wallpaper start: " + ex.Message); proc = null; }
+            catch (Exception) { return 0; }
         }
 
         // the window, once Chrome has made it (it's then tucked out of the taskbar and Alt+Tab)
