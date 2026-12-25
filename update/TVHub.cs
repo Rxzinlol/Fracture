@@ -3608,18 +3608,24 @@ while ($true) {
             catch (Exception) { return null; }
         }
         static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
-        static bool Budget()
+        // a daily cap so a bug can't flood the relay. Live screen pictures have their own, bigger allowance,
+        // so watching the screen never uses up the messages (before, it did, and the app sat on "Waiting for your PC")
+        static int frames = 0; static string framesDay = "";
+        static bool Budget(bool frame)
         {
-            string day = DateTime.Now.ToString("yyyyMMdd"); string[] p = Settings.Get("phonesent", "").Split(':');
+            string day = DateTime.Now.ToString("yyyyMMdd");
+            if (frame) { if (framesDay != day) { framesDay = day; frames = 0; } return ++frames <= 4000; }
+            string[] p = Settings.Get("phonesent", "").Split(':');
             int n = p.Length == 2 && p[0] == day ? int.Parse(p[1]) : 0;
-            if (n >= 200) return false;
+            if (n >= 600) return false;
             Settings.Set("phonesent", day + ":" + (n + 1)); return true;
         }
         // to the phone: {"t":"say","text":...} etc. (sent on a worker thread so the UI never waits on the network)
         public static void Send(string json)
         {
             if (!Paired) return;
-            if (!Budget()) { Log.Write("phone: daily message limit reached"); return; }
+            bool frame = json.IndexOf("\"live\":\"1\"") >= 0;
+            if (!Budget(frame)) { if (!frame) Log.Write("phone: daily message limit reached"); return; }
             string body = "KP1:" + Enc(json.TrimEnd('}') + ",\"ts\":" + Now() + "}"), topic = Down();
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -17176,7 +17182,7 @@ Write-Output 'FILES OK'
         {
             string gv = Settings.Get("edgevoice", "").Length > 0 ? "" : Settings.Get("geminivoice", "Charon");
             string voice = gv.Length > 0 && gv != "off" ? gv : Tts.Voice;
-            PhoneLink.Send(JarvisFriends.Json("t", "settings", "name", Bot.Name, "voice", voice,
+            PhoneLink.Send(JarvisFriends.Json("t", "settings", "name", Bot.Name, "you", Me.Name, "voice", voice,
                 "voices", string.Join("|", GemVoices) + "|" + string.Join("|", Tts.Names),
                 "persona", VoiceAi.Persona, "traits", string.Join("|", VoiceAi.MyTraits().ToArray()),
                 "brain", VoiceAi.Brain, "voicereply", Settings.Get("voicereply", "on"), "convo", Settings.Get("convo", "off"),
@@ -17191,6 +17197,10 @@ Write-Output 'FILES OK'
                     val = Regex.Replace(val, "[^A-Za-z0-9 '\\-]", "").Trim();
                     if (val.Length < 2 || val.Length > 20) { said = "Names need 2 to 20 letters"; break; }
                     Bot.Set(val); said = "Okay - I'm " + Bot.Name + " now"; break;
+                case "you":
+                    val = Regex.Replace(val, "[^A-Za-z0-9 '\\-.]", "").Trim();
+                    if (val.Length < 1 || val.Length > 24) { said = "Names need 1 to 24 letters"; break; }
+                    Settings.Set("username", val); said = "Got it - I'll call you " + val; break;
                 case "voice":
                     if (Array.IndexOf(GemVoices, val) >= 0) { Settings.Set("edgevoice", ""); Settings.Set("geminivoice", val); Settings.Set("livevoice", val); }
                     else if (Array.IndexOf(Tts.Names, val) >= 0) { Settings.Set("edgevoice", ""); Settings.Set("geminivoice", "off"); Tts.Voice = val; Settings.Set("ttsvoice3", val); }

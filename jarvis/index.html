@@ -184,7 +184,8 @@
   <div class="card wide">
     <h2>Settings</h2>
     <p class="hint" id="menuInfo">Changes happen on your PC right away.</p>
-    <label class="f">Name<input id="sName" maxlength="20" autocomplete="off"></label>
+    <label class="f">His name<input id="sName" maxlength="20" autocomplete="off" placeholder="Jarvis"></label>
+    <label class="f">Your name (what he calls you)<input id="sYou" maxlength="24" autocomplete="off" placeholder="Your name"></label>
     <label class="f">Voice<select id="sVoice"></select></label>
     <label class="f">Personality<select id="sPersona"><option value="jarvis">Jarvis (normal)</option><option value="doom">Doom (villain)</option></select></label>
     <label class="f">Who he is (one per line)<textarea id="sTraits" rows="4"></textarea></label>
@@ -239,7 +240,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.3";
+  const APP_VERSION = "1.3.4";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -601,7 +602,7 @@
   const sv = (id) => $(id);
   function showSettings(m) {
     settings = m;
-    sv("sName").value = m.name || "";
+    sv("sName").value = m.name || ""; if (m.you !== undefined) sv("sYou").value = m.you;
     const vs = String(m.voices || "").split("|").filter(Boolean), sel = sv("sVoice"); sel.innerHTML = "";
     const gem = ["Charon","Fenrir","Puck","Orus","Algieba","Alnilam","Schedar","Gacrux","Iapetus","Umbriel","Kore","Aoede","Leda","Zephyr"];
     for (const v of vs) { const o = document.createElement("option"); o.value = v; o.textContent = v + (gem.includes(v) ? "  (Gemini)" : "  (built-in)"); if (v === m.voice) o.selected = true; sel.appendChild(o); }
@@ -611,8 +612,9 @@
     sv("sVoicereply").checked = m.voicereply !== "off"; sv("sConvo").checked = m.convo === "on"; sv("sKeepawake").checked = m.keepawake !== "off";
     $("menuInfo").textContent = "Changes happen on " + (m.pc || "your PC") + " right away.";
   }
-  const setIt = (key, val) => send({ t: "set", key, val: String(val), spk: speak ? "1" : "0" }).catch(() => add("pc", "Couldn't reach your PC.", true));
+  const setIt = (key, val) => sendRetry({ t: "set", key, val: String(val), spk: speak ? "1" : "0" }).then((ok) => { if (!ok) add("pc", "Couldn't reach your PC.", true); });
   sv("sName").addEventListener("change", () => setIt("name", sv("sName").value));
+  sv("sYou").addEventListener("change", () => setIt("you", sv("sYou").value));
   sv("sVoice").addEventListener("change", () => { unlockAudio(); if (!speak) toggleSpeak(true); setIt("voice", sv("sVoice").value); });
   sv("sPersona").addEventListener("change", () => setIt("persona", sv("sPersona").value));
   sv("sTraitsSave").onclick = () => setIt("traits", sv("sTraits").value.split("\n").map((x) => x.trim()).filter(Boolean).join("|"));
