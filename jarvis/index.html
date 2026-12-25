@@ -113,6 +113,8 @@
   .viewer.fs.rot .vhint { display:none; }
   .viewer.fs.rot #shotImg { max-width:none; max-height:none; transform:rotate(90deg); }
   .viewer.fs.rot .vcap { display:none; }
+  .seg button { white-space:nowrap; } #shotInfo { font-size:0; gap:0; } #shotInfo.on::before { margin-right:2px; }
+  .vb.fsb { width:auto; padding:0 12px; gap:6px; display:flex; align-items:center; font:600 13px -apple-system,system-ui,sans-serif; }
   .kb { display:none; padding:0 12px 12px; } .kb.show { display:block; }
   .keys { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
   .keys button { padding:10px 4px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:14px -apple-system,system-ui,sans-serif; }
@@ -199,7 +201,7 @@
     <button class="btn" id="resync" style="background:var(--line)">Refresh conversation</button>
     <button class="btn" id="clearChat" style="background:var(--line)">Clear chat on this phone</button>
     <button class="btn" id="unpair" style="background:#5a2030">Disconnect this phone</button>
-    <p class="hint">Messages are end-to-end encrypted between this phone and your PC.<br>© 2025-2026 Klyne. All rights reserved.</p>
+    <p class="hint">Messages are end-to-end encrypted between this phone and your PC.<br>© 2025-2026 Klyne. All rights reserved. · App <span id="appVer"></span></p>
     <button class="btn ghost" id="menuClose">Close</button>
   </div>
 </div>
@@ -210,7 +212,7 @@
     <div class="seg" id="monSeg"></div>
     <span class="sp"></span>
     <span class="live" id="shotInfo"></span>
-    <button class="vb" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button class="vb fsb" id="fsBtn" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full</span></button>
   </div>
   <div class="shotwrap" id="shotWrap"><img id="shotImg" alt="Your PC's screen" draggable="false"><div id="tapDot"></div>
     <div class="vcap" id="vCap"></div>
@@ -237,6 +239,17 @@
 <script>
 (() => {
   "use strict";
+  const APP_VERSION = "1.3.3";
+  async function checkUpdate() {
+    try {
+      const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
+      const v = (h.match(/APP_VERSION = "([\d.]+)"/) || [])[1];
+      if (v && v !== APP_VERSION) location.reload();
+    } catch (e) {}
+  }
+  setTimeout(checkUpdate, 1500);
+  setTimeout(() => { const v = document.getElementById("appVer"); if (v) v.textContent = APP_VERSION; }, 0);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
   const RELAY = "https://ntfy.envs.net/";
   const FILE_HOSTS = [RELAY, "https://push.tchncs.de/"];          // a second relay for voice clips and pictures
   const okFile = (u) => typeof u === "string" && u.length < 200 && FILE_HOSTS.some((h) => u.startsWith(h + "file/"));
@@ -632,7 +645,12 @@
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
       const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
       const im = new Image();
-      im.onload = () => { imgW = im.naturalWidth; imgH = im.naturalHeight; $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u; fitShot(); };
+      const mon = parseInt(m.mon || "0", 10) || 0;
+      im.onload = () => {
+        if (mon !== shotMon) return;                       // switched away while it loaded
+        imgW = im.naturalWidth; imgH = im.naturalHeight; $("shotImg").src = u; $("shotImg").style.opacity = 1; fitShot();
+        const old = picCache[mon]; picCache[mon] = u; if (old && old !== u) setTimeout(() => URL.revokeObjectURL(old), 2000);
+      };
       im.src = u;
       lastPic = Date.now(); $("shotInfo").textContent = "Live"; $("shotInfo").classList.add("on");
       if (!hintShown) { hintShown = true; $("shotHint").textContent = "Tap to click · hold for right click · drag to scroll"; setTimeout(() => ($("shotHint").style.opacity = 0), 4000); }
@@ -662,14 +680,19 @@
   addEventListener("resize", () => viewerOpen() && fitShot());
   document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("screen").classList.contains("fs") && setTimeout(fitShot, 50); });
   // one button per monitor (Main = your main screen)
-  let hasTv = false;
+  let hasTv = false; const picCache = {};
   function buildMons() {
     const ids = []; for (let i = 0; i < shotMons; i++) ids.push(i); if (hasTv) ids.push(99);
     const seg = $("monSeg"); if (seg.childElementCount === ids.length && seg.dataset.cur == shotMon) return;
     seg.innerHTML = ""; seg.dataset.cur = shotMon; seg.style.display = ids.length > 1 ? "" : "none";
     for (const i of ids) {
-      const b = document.createElement("button"); b.textContent = i === 99 ? "TV" : i === 0 ? "Main" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
-      b.onclick = () => { shotMon = i; seg.dataset.cur = -1; buildMons(); $("shotImg").style.opacity = .5; startLive(); setTimeout(() => ($("shotImg").style.opacity = 1), 2500); };
+      const b = document.createElement("button"); b.textContent = i === 99 ? "TV" : i === 0 ? "Main" : i === 1 ? "2nd" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
+      b.onclick = () => {
+        if (i === shotMon) return;
+        shotMon = i; seg.dataset.cur = -1; buildMons(); startLive();
+        // the last picture of that screen right away (dimmed until the live one arrives)
+        if (picCache[i]) { $("shotImg").src = picCache[i]; $("shotImg").style.opacity = .75; fitShot(); } else $("shotImg").style.opacity = .35;
+      };
       seg.appendChild(b);
     }
   }

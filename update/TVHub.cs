@@ -17267,9 +17267,10 @@ Write-Output 'FILES OK'
 
         // ===== LIVE SCREEN: the PC keeps sending pictures by itself while the phone watches, so the phone only
         // talks to the relay for taps (asking for every picture used up the phone's relay allowance and taps got dropped)
-        volatile int liveMon = 0, liveW = 1024, liveQ = 45, liveUntil = 0; volatile bool liveRunning = false, liveNow = false, tvOffSaid = false;
+        volatile int liveMon = 0, liveW = 1024, liveQ = 45, liveUntil = 0; volatile bool liveRunning = false, liveNow = false, tvOffSaid = false, liveSwitch = false;
         void LiveStart(int mon, int w, int q)
         {
+            if (mon != liveMon) liveSwitch = true;               // another screen picked: send it right away
             liveMon = mon; liveW = w; liveQ = q; liveUntil = Environment.TickCount + 90000; liveNow = true;   // the phone says "still watching" every 30 s
             if (liveRunning) return;
             liveRunning = true; Log.Write("phone: live screen on (monitor " + (mon + 1) + ")");
@@ -17301,10 +17302,10 @@ Write-Output 'FILES OK'
                         }
                         catch (Exception ex) { Log.Write("phone: live screen - " + ex.Message); gap = Math.Min(10000, gap + 2500); }
                         shotLastAt = Environment.TickCount;
-                        liveNow = false;
+                        liveNow = false; liveSwitch = false;
                         // wait for the next picture, but go early (not before 1.2 s) right after a tap so he sees the result
                         while (Environment.TickCount - started < gap && Environment.TickCount - liveUntil < 0)
-                        { Thread.Sleep(100); if (liveNow && Environment.TickCount - started > 1200) break; }
+                        { Thread.Sleep(50); if (liveSwitch || (liveNow && Environment.TickCount - started > 1200)) break; }
                     }
                 }
                 finally { liveRunning = false; Log.Write("phone: live screen stopped"); }
