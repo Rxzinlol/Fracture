@@ -6439,7 +6439,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.8";
+        public const string Version = "1.2.9";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -17214,10 +17214,11 @@ Write-Output 'FILES OK'
         }
         // while a phone is paired the PC doesn't go to sleep (the screen still can), so Jarvis can work while he's away
         [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint f);
+        int awakeAt = -100000;
         void KeepAwake()
         {
             bool on = PhoneLink.Paired && Settings.Get("keepawake", "on") == "on";
-            try { BeginInvoke(new Action(delegate { SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); })); } catch (Exception) { }
+            try { if (InvokeRequired) BeginInvoke(new Action(delegate { SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); })); else SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); } catch (Exception) { }
         }
         void FriendsHook()
         {
@@ -26361,6 +26362,7 @@ Write-Output 'FILES OK'
                     if (File.Exists(vf)) { string q = ""; try { q = File.ReadAllText(vf).Trim(); File.Delete(vf); } catch (Exception) { } if (TestHook(q)) { } else if (q == "__listen") StartCommand(); else if (q == "__whisperinstall") { Settings.Set("whispertry", ""); WhisperAutoInstall(); } else if (q.StartsWith("__whispertest ")) WhisperSelfTest(q.Substring(14)); else if (q.Length > 0) CommandHeard(q); }
                 }
                 UpdateTick(now);
+                if (now - awakeAt > 60000) { awakeAt = now; KeepAwake(); }      // phone paired: the PC stays awake (re-checked every minute)
                 if (now - screenCheckAt > 0)
                 {
                     screenCheckAt = now + (now - startedAt < 60000 ? 2000 : 15000);
