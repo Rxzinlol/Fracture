@@ -17006,7 +17006,7 @@ Write-Output 'FILES OK'
         {
             if (phoneHooked) return; phoneHooked = true;
             PhoneLink.OnMsg = delegate(string json) { try { BeginInvoke(new Action(delegate { PhoneEvent(json); })); } catch (Exception) { } };
-            PhoneLink.Start();
+            PhoneLink.Start(); TvHomeGuard();
             KeepAwake();
         }
         void PhoneReply(string kind, string text) { PhoneLink.Send(JarvisFriends.Json("t", kind, "text", text, "name", Bot.Name)); }
@@ -22467,6 +22467,34 @@ Write-Output 'FILES OK'
                 bool ok = r.StartsWith("exit=0");
                 Post(delegate { Say(ok ? "Published. Phones get the fix the next time the app opens" : "I couldn't publish it - GitHub needs you to sign in once on this PC. Open a terminal and run git push in the klyne-repo folder, or ask Claude to help"); });
             }) { IsBackground = true }.Start();
+        }
+        // the TV's old Google TV home screen sometimes comes up when the TV is turned on with the remote (before the
+        // clean home screen takes over). While the PC is on, Klyne checks every 15 s and sends it back to the clean one.
+        int hasClean = -1;
+        void TvHomeGuard()
+        {
+            new Thread(delegate()
+            {
+                Thread.Sleep(60000);
+                while (true)
+                {
+                    try
+                    {
+                        if (TvEye.Installed && !gameMode && Settings.Get("tvhomeguard", "on") != "off" && TvEye.Ready)
+                        {
+                            if (hasClean < 0) hasClean = (TvEye.Shell("pm list packages com.gathin.tvhome", 8000) ?? "").Contains("com.gathin.tvhome") ? 1 : 0;   // only TVs with the clean home screen
+                            string app = hasClean == 1 ? TvEye.FrontApp() : "";
+                            if (app == "com.google.android.apps.tv.launcherx")
+                            {
+                                TvEye.Shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME -n com.gathin.tvhome/.MainActivity", 8000);
+                                Log.Write("tv: the old Google TV home came up - switched to the clean home screen");
+                            }
+                        }
+                    }
+                    catch (Exception) { }
+                    Thread.Sleep(15000);
+                }
+            }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
         }
         // ClaudeHelp without its own announcement
         void ClaudeHelpQuiet(string task) { quietClaude = true; ClaudeHelp(task, "auto"); }
