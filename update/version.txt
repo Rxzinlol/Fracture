@@ -1,2 +1,2 @@
-version=1.3.0
-notes=Control your PC from the phone app: a live view of any monitor you can tap to click, scroll and type on. Ask Jarvis "show me my screen" or "show me my second monitor". For smooth video, say "set up remote desktop". Also keeps your PC awake while your phone is connected.
+version=1.3.1
+notes=Jarvis no longer says a task is happening when a step failed (for example when his daily AI budget is used up). Plus everything from 1.3.0: control your PC from the phone app on any monitor, the cleaner app, and remote desktop setup help.

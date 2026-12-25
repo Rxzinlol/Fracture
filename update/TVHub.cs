@@ -6439,7 +6439,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.3.0";
+        public const string Version = "1.3.1";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -20123,6 +20123,7 @@ Write-Output 'FILES OK'
         void CommandHeard(string text)
         {
             if (!phoneCmd) { phoneUntil = 0; VoiceAi.PhoneUntil = 0; }          // he's at the PC again: answer out loud here
+            planFailAt = -100000;                                            // a new request starts clean
             text = (text ?? "").Trim();
             if (text.Length == 0) { ShowToast("Didn't catch that - press the mic and try again"); return; }
             // light commands that came through mangled ("you're light", "your lights", "the lights on", "light on"): turn the light on
@@ -23335,9 +23336,11 @@ Write-Output 'FILES OK'
             lock (saidLog) foreach (KeyValuePair<int, string> kv in saidLog) if (kv.Key - t >= 0) b.Append((kv.Value.Length > 300 ? kv.Value.Substring(0, 300) : kv.Value).Replace("   -   PS button / Options brings you back", "") + " ");
             return b.ToString().Trim();
         }
+        int planFailAt = -100000;          // a step just said it couldn't do it: his own "done!" line after it is dropped (never claim what didn't happen)
         void Say(string s)
         {
             NoteSaid(s);
+            if (Regex.IsMatch(s ?? "", "(?i)(hit today's ai budget|\\bcouldn'?t\\b|\\bcan'?t\\b|\\bfailed\\b|not able to|didn'?t work|isn'?t working)")) planFailAt = Environment.TickCount;
             if (Regex.IsMatch(s, "(?i)^(I'm not sure what to do|I don'?t know how|I can'?t do that|I couldn'?t (do|find out how)|I'm not able to)") && !s.Contains("teach myself") && pendingAction == null && lastHeard.Length > 3 && !Regex.IsMatch(lastHeard, "(?i)teach|learn|fix"))
             {
                 string cmd = lastHeard, said0 = s;
@@ -24741,7 +24744,9 @@ Write-Output 'FILES OK'
                 case "desktop": if (Regex.IsMatch(q.ToLowerInvariant(), "^(off|exit|leave|out|stop|back)")) { if (ctl.Mode == 5 || hubMinimized) ToggleDesktop(); return true; } if (ctl.Mode != 5) ToggleDesktop(); return true;
                 case "time": RunCommand("what time is it"); return true;
                 case "none": Log.Write("voice ai: that wasn't for me - ignored"); convoAt = -100000; return true;
-                case "say": planQuietUntil = Environment.TickCount - 1000000; if (q.Length > 0) { if (Environment.TickCount - phoneSaidAt < 6000) { Log.Write("voice ai: skipped \"" + q + "\" (the phone call reports for itself)"); return true; } if (Environment.TickCount - tvPlayAt < 5000) { Log.Write("voice ai: skipped \"" + q + "\" (the TV reports for itself)"); return true; } if (Environment.TickCount - tvAt < 4000) tvAiSaidAt = Environment.TickCount; if (Environment.TickCount - sayFailAt < 6000) { Log.Write("voice ai: skipped \"" + q + "\" (the step before it failed)"); return true; } Say(q); return true; } return false;
+                case "say": planQuietUntil = Environment.TickCount - 1000000;
+                    if (Environment.TickCount - planFailAt < 15000 && !Regex.IsMatch(q, "(?i)(couldn'?t|can'?t|budget|sorry|didn'?t|not able|won'?t)")) { Log.Write("say (dropped - a step just failed): " + q); return true; }
+                    if (q.Length > 0) { if (Environment.TickCount - phoneSaidAt < 6000) { Log.Write("voice ai: skipped \"" + q + "\" (the phone call reports for itself)"); return true; } if (Environment.TickCount - tvPlayAt < 5000) { Log.Write("voice ai: skipped \"" + q + "\" (the TV reports for itself)"); return true; } if (Environment.TickCount - tvAt < 4000) tvAiSaidAt = Environment.TickCount; if (Environment.TickCount - sayFailAt < 6000) { Log.Write("voice ai: skipped \"" + q + "\" (the step before it failed)"); return true; } Say(q); return true; } return false;
                 case "remember": if (q.Length > 0) VoiceAi.Remember(q); return true;
                 case "lights":
                     {
