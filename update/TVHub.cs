@@ -5487,8 +5487,12 @@ while ($true) {
         }
         // keeps the model loaded on the graphics card so its first answer is quick (not ~15 s to load)
         static int warmAt = -10000000;
+        // the local AI (a 10 GB model) no longer loads by itself in the background: loading it pulls a big burst of power from the
+        // graphics card and processor, and the PC shut off right after that more than once. It starts only when the online AIs fail.
+        public static bool Background { get { return Settings.Get("localwarm", "off") == "on"; } }
         public static void KeepWarm()
         {
+            if (!Background) return;
             if (Environment.TickCount - warmAt < 1200000) return;
             warmAt = Environment.TickCount;
             new Thread(delegate() { try { if (Ready) { Chat("Reply with []", "hi", 60000); Log.Write("local ai: warmed up"); } } catch (Exception) { } }) { IsBackground = true }.Start();
@@ -9908,6 +9912,7 @@ Write-Output 'FILES OK'
                 try { text = Call(system, said, think ? 600 : 400, think ? 14000 : 9000); }
                 finally { orderOverride = null; hedgeOverride = 0; }
                 // the cloud AI didn't answer (out of credit, internet down): the local AI on the graphics card takes the command
+                if (text == null && !LocalAi.Ready) { try { LocalAi.EnsureRunning(); for (int w = 0; w < 25 && !LocalAi.Ready; w++) Thread.Sleep(200); } catch (Exception) { } }   // online AIs failed: start the backup now
                 if (text == null && LocalAi.Ready)
                 {
                     Log.Write("voice ai: cloud didn't answer - using the local AI (" + LocalAi.Model + ")");
@@ -16250,6 +16255,7 @@ Write-Output 'FILES OK'
                         File.WriteAllLines(Path.Combine(Log.Dir, "ai-lessons.txt"), l2.ToArray());
                     }
                     Log.Write("skills: Gemini taught me " + got.Count + " new lessons" + (got.Count > 0 ? ": " + string.Join(" | ", got.ToArray()) : ""));
+                    if (!spoken && got.Count > 0) PhoneMirror("him", "I taught myself " + got.Count + " new thing" + (got.Count > 1 ? "s" : "") + " from today. For example: " + got[0]);
                     if (spoken) Post(delegate { Say(got.Count == 0 ? "I studied it - nothing new to learn today" : "I learned " + got.Count + " new things. For example: " + got[0]); });
                 }
                 catch (Exception ex) { Log.Write("skills: " + ex.Message); }
@@ -16271,8 +16277,16 @@ Write-Output 'FILES OK'
             if (fg != stepBackWnd) { stepBackWnd = fg; stepBackSince = Environment.TickCount; return; }
             if (Environment.TickCount - stepBackSince < 600) return;
             stepBackWnd = IntPtr.Zero;
-            Log.Write("he opened " + pn + " - Klyne steps back to PC mode");
+            Log.Write("he opened " + pn + " - shown full screen like a console app");
+            consoleApp = true;
             ToggleDesktop();
+            // the app fills Klyne's screen (maximized), the taskbar stays hidden - PS button / Home brings the console back
+            try
+            {
+                if (!Fullscreen.OnTvMonitor(fg, scr)) { if (Win.IsZoomed(fg)) Win.ShowWindow(fg, 9); Win.SetWindowPos(fg, IntPtr.Zero, scr.X + scr.Width / 10, scr.Y + scr.Height / 10, scr.Width * 8 / 10, scr.Height * 8 / 10, 0x0004 | 0x0010); }
+                Win.ShowWindow(fg, 3);
+            }
+            catch (Exception) { }
             Win.SetForegroundWindow(fg);
         }
 
@@ -16967,7 +16981,9 @@ Write-Output 'FILES OK'
         }
 
         // triple-click R3: minimize TV Hub and drive the whole PC with the controller (triple-click again to come back)
-        void TaskbarFor(bool pcMode) { if (Screen.AllScreens.Length > 1 && Settings.Get("taskbarhide", "") != "off") OtherScreens.Taskbar(!pcMode); }
+        // an app opened from the console (or by Jarvis) runs full screen like a console app: no taskbar popping up
+        bool consoleApp;
+        void TaskbarFor(bool pcMode) { if (pcMode && consoleApp) { consoleApp = false; pcMode = false; } if (Screen.AllScreens.Length > 1 && Settings.Get("taskbarhide", "") != "off") OtherScreens.Taskbar(!pcMode); }
 
         void ToggleDesktop() { ToggleDesktop(false); }
         // "change your name to Friday" / "call yourself Max" / "your name is Nova now": the wake word, replies and the AI all switch
@@ -17639,7 +17655,7 @@ Write-Output 'FILES OK'
         void ToggleDesktop(bool forGame)
         {
             if (ctl.Mode == 5 || hubMinimized) { TaskbarFor(false); ShowMenu(); ThemeToOtherScreensAgain(); ShowToast("Back in Klyne"); return; }
-            if (!forGame) { TaskbarFor(true); wall2.Stop(); OtherScreens.RestoreOriginal(); }
+            if (!forGame) { bool ca = consoleApp; TaskbarFor(true); if (!ca) { wall2.Stop(); OtherScreens.RestoreOriginal(); } }    // a console app keeps the console look around it
             if (osk != null) { osk.Hide(); osk.Model.Out = output; }
             if (quick != null) quick.Hide();
             oskSearch = false;
@@ -22499,9 +22515,34 @@ Write-Output 'FILES OK'
                         }
                     }
                     catch (Exception) { }
+                    try { TvNightlyRestart(); } catch (Exception) { }
                     Thread.Sleep(15000);
                 }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
+        }
+        // A real restart (not standby) clears the TV's memory - TCL and Google both recommend it when a TV gets slow, and
+        // turning it "off" with the remote is only standby. Once a night between 5 and 6 AM, while the screen is off,
+        // Klyne restarts the TV and puts it back to sleep. Only if the TV keeps network control after a restart (so Jarvis never loses it).
+        void TvNightlyRestart()
+        {
+            DateTime n = DateTime.Now;
+            if (n.Hour != 5 || Settings.Get("tvreboot", "on") == "off" || Settings.Get("tvrebootday", "") == n.ToString("yyyy-MM-dd")) return;
+            if (!TvEye.Installed || !TvEye.Ready) return;
+            string power = TvEye.Shell("dumpsys power | grep -m1 mWakefulness=", 8000) ?? "";
+            if (!Regex.IsMatch(power, "mWakefulness=(Asleep|Dozing)")) return;               // someone's watching: not tonight
+            string port = TvEye.Shell("getprop persist.adb.tcp.port", 8000) ?? "";
+            Settings.Set("tvrebootday", n.ToString("yyyy-MM-dd"));
+            if (!port.Contains("5555")) { Log.Write("tv: nightly restart skipped - network control might not come back after a restart"); return; }
+            Log.Write("tv: nightly restart (clears its memory)");
+            TvEye.Shell("reboot", 8000);
+            Thread.Sleep(90000);
+            for (int i = 0; i < 20 && !TvEye.Ready; i++) Thread.Sleep(15000);
+            if (!TvEye.Ready) { Log.Write("tv: not back on the network yet after the restart"); return; }
+            Thread.Sleep(20000);
+            string after = TvEye.Shell("dumpsys power | grep -m1 mWakefulness=", 8000) ?? "";
+            if (after.Contains("Awake")) TvEye.Shell("input keyevent KEYCODE_SLEEP", 8000);      // back to sleep - nobody needs the screen at 5 AM
+            Log.Write("tv: restarted and back to sleep");
+            PhoneMirror("him", "I gave the TV a fresh restart overnight so it stays fast. It's back asleep.");
         }
         // ClaudeHelp without its own announcement
         void ClaudeHelpQuiet(string task) { quietClaude = true; ClaudeHelp(task, "auto"); }
@@ -25098,7 +25139,7 @@ Write-Output 'FILES OK'
             IntPtr before = Win.GetForegroundWindow();
             if (e.Path != null && e.Path.StartsWith("ms-settings:")) jarvisSettingsAt = Environment.TickCount; else CloseJarvisSettings();
             if (!PcApps.Start(e)) { Say("Couldn't open " + e.Name); return; }
-            if (ctl.Mode != 5) ToggleDesktop();        // the controller drives the PC (stick = mouse, Cross = click) until you come back
+            if (ctl.Mode != 5) { consoleApp = true; ToggleDesktop(); }        // the controller drives the PC (stick = mouse, Cross = click) until you come back
             try { if (liveOn) SetLive(false); wall.Hide(); } catch (Exception) { }
             Rectangle tv = scr; IntPtr me = Handle;
             Thread mt = new Thread(delegate()
@@ -25996,7 +26037,9 @@ Write-Output 'FILES OK'
                 if (Regex.IsMatch(t0, "^(\\(\\d+\\) )?Discord \\| ")) { dWebWnd = h0; if (showForSignIn) { Win.ShowWindow(h0, 9); Win.Force(h0); if (ctl.Mode != 5) ToggleDesktop(); } else Win.ShowWindow(h0, 7); Log.Write("discord web: reusing the open page"); return; }
             }
             Screen o = OtherScreens.Other(scr); Rectangle b = o != null ? o.WorkingArea : scr;
-            try { Process.Start(new ProcessStartInfo(chrome, "--app=https://discord.com/channels/@me --window-position=" + b.X + "," + b.Y + " --window-size=" + Math.Min(1280, b.Width) + "," + Math.Min(900, b.Height)) { UseShellExecute = false }); }
+            // opens off-screen and stays hidden (it used to pop up on a screen for 15 s every time Klyne started) - only shown to sign in
+            int px = showForSignIn ? b.X : -4000, py = showForSignIn ? b.Y : -4000;
+            try { Process.Start(new ProcessStartInfo(chrome, "--app=https://discord.com/channels/@me --window-position=" + px + "," + py + " --window-size=" + Math.Min(1280, b.Width) + "," + Math.Min(900, b.Height)) { UseShellExecute = false }); }
             catch (Exception ex) { Log.Write("discord web: " + ex.Message); return; }
             bool show = showForSignIn;
             new Thread(delegate()
@@ -26009,10 +26052,9 @@ Write-Output 'FILES OK'
                         if (before.Contains(h)) continue;
                         dWebWnd = h; Log.Write("discord web: opened");
                         if (show) { Post(delegate { Win.ShowWindow(h, 9); Win.Force(h); if (ctl.Mode != 5) ToggleDesktop(); }); return; }
-                        Win.ShowWindow(h, 4);                                  // let the page load, then tuck it away (it keeps reading once a minute)
+                        Win.ShowWindow(h, 7);                                  // minimized right away, off-screen (it keeps reading once a minute)
                         Thread.Sleep(15000);
-                        if (!dLogin && Win.IsWindow(h)) Win.ShowWindow(h, 7);
-                        else if (dLogin) Post(delegate { ShowToast("Discord needs you to sign in once on the page that opened (scan the QR code with your phone)"); Win.ShowWindow(h, 9); });
+                        if (dLogin) Post(delegate { ShowToast("Discord needs you to sign in once - say: sign in to Discord"); });
                         return;
                     }
                 }
@@ -26656,7 +26698,7 @@ Write-Output 'FILES OK'
                 if (now % 2000 < 250 && !gameMode) try { ChatLinkTick(); } catch (Exception) { }
                 if (now % 2000 < 250 && !gameMode) try { GameTilesTick(); } catch (Exception) { }
                 if (now % 5000 < 250 && gameMode && jarvisInGame) try { JarvisIdleOffTick(); } catch (Exception) { }
-                if (now % 120000 < 250 && !gameMode && now - startedAt > 30000) try { LocalAi.EnsureRunning(); } catch (Exception) { }
+                if (LocalAi.Background && now % 120000 < 250 && !gameMode && now - startedAt > 30000) try { LocalAi.EnsureRunning(); } catch (Exception) { }
                 if (ctl.Mode == 3 && osk != null && now % 500 < 250) try { PlaceOsk(false); } catch (Exception) { }
                 // the Spotify page didn't answer in 8 s (it lost touch with the extension, e.g. after Chrome or the extension updated): restart it and ask again, once
                 if (musicAskedAt != 0 && !musicRetried && now - musicAskedAt > 8000 && musicQ.Length > 0 && !gameMode)
