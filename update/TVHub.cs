@@ -2499,7 +2499,7 @@ namespace TVHub
         }
         // a little picture of the controller in use: a white DualSense for PS5, black DualShock for PS4, an Xbox pad, or a plain one
         // sun / cloud / rain / snow / storm, drawn
-        static void WeatherIcon(Graphics g, RectangleF r, int code)
+        public static void WeatherIcon(Graphics g, RectangleF r, int code)
         {
             float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, s = r.Width;
             bool sun = code <= 2, cloud = code >= 1, rain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95, snow = (code >= 71 && code <= 77) || code == 85 || code == 86, storm = code >= 95;
@@ -12272,49 +12272,80 @@ Write-Output 'FILES OK'
         public float CollapseT; public int SelAt = -100000, LaunchAt = -100000; int lastSelA = -1; string lastLaunchA;
         public static float Ease(float t) { if (t <= 0) return 0; if (t >= 1) return 1; return 1 - (float)Math.Pow(1 - t, 3); }
         public bool Animating { get { return (CollapseT > 0.001f && CollapseT < 0.999f) || (CollapseT < 0.999f && Collapsed) || (CollapseT > 0.001f && !Collapsed) || Environment.TickCount - SelAt < 180 || Environment.TickCount - LaunchAt < 320; } }
-        public RectangleF MiniRect() { return new RectangleF(W * 0.55f, NowOn ? H * 0.212f : H * 0.168f, W * 0.40f, H * 0.045f); }
+        // one screen only (a TV or a single monitor): the same glass cards as the second monitor's widgets, stacked on the right
+        public RectangleF MiniRect() { return new RectangleF(W * 0.735f, H * 0.17f, W * 0.24f, H * 0.36f); }
+        public int MiniCode = -1;
         public void Dirty2(RectangleF r) { if (OnDirty != null) OnDirty(Rectangle.Ceiling(Gfx.Grow(r, 20))); }
         public Action<Rectangle> OnDirty;
-        // one screen only: small chips under the clock - controller battery, weather, friends online
+        static Color MixC(Color a, Color b, float t) { return Color.FromArgb(255, (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
         void DrawMini(Graphics g)
         {
             if (!Solo) return;
-            RectangleF r = MiniRect(); float hh = r.Height, x = r.Right, gap = W * 0.008f;
-            using (Font f = new Font(Gfx.Family, hh * 0.40f, FontStyle.Regular, GraphicsUnit.Pixel))
+            RectangleF area = MiniRect(); float u = H / 1000f, gap = 14 * u, pad = 22 * u;
+            Color a1 = Gfx.Accent1, cardC = MixC(Color.FromArgb(255, 14, 15, 20), a1, 0.10f), headC = MixC(Color.FromArgb(255, 205, 208, 220), a1, 0.55f);
+            SmoothingMode sm = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+            float y = area.Y;
+            Func<float, RectangleF> Card = delegate(float ch)
             {
-                Func<float, RectangleF> Chip = delegate(float cw)
+                RectangleF c = new RectangleF(area.X, y, area.Width, ch); y += ch + gap;
+                using (GraphicsPath p = Gfx.Round(c, 16 * u))
                 {
-                    RectangleF c = new RectangleF(x - cw, r.Y, cw, hh); x -= cw + gap;
-                    using (GraphicsPath p = Gfx.Round(c, hh / 2)) { using (Brush b = new SolidBrush(Color.FromArgb(150, 16, 17, 22))) g.FillPath(b, p); using (Pen pe = new Pen(Color.FromArgb(40, 255, 255, 255), 1f)) g.DrawPath(pe, p); }
-                    return c;
-                };
-                // friends online
-                if (FriendsOnline > 0)
-                {
-                    string t = FriendsOnline + " online"; float tw = g.MeasureString(t, f).Width;
-                    RectangleF c = Chip(tw + hh * 1.1f);
-                    using (Brush gb = new SolidBrush(Color.FromArgb(255, 35, 165, 90))) g.FillEllipse(gb, c.X + hh * 0.35f, c.Y + hh * 0.38f, hh * 0.24f, hh * 0.24f);
-                    g.DrawString(t, f, Brushes.White, c.X + hh * 0.72f, c.Y + (hh - f.GetHeight(g)) / 2);
+                    using (LinearGradientBrush b = new LinearGradientBrush(Gfx.Grow(c, 1), Color.FromArgb(190, MixC(cardC, a1, 0.06f)), Color.FromArgb(172, cardC), 90f)) g.FillPath(b, p);
+                    using (Pen pe = new Pen(Color.FromArgb(52, a1), 1f)) g.DrawPath(pe, p);
                 }
+                return c;
+            };
+            using (Font fT = new Font("Segoe UI Light", 46 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font fM = new Font("Segoe UI Semibold", 21 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font fS = new Font("Segoe UI", 17 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font fH = new Font("Segoe UI Semibold", 14 * u, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Brush head = new SolidBrush(headC)) using (Brush acc = new SolidBrush(a1))
+            using (Brush soft = new SolidBrush(Color.FromArgb(235, 214, 216, 226))) using (Brush dim = new SolidBrush(Color.FromArgb(150, 200, 204, 216)))
+            using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap))
+            {
+                one.Trimming = StringTrimming.EllipsisCharacter;
+                Action<RectangleF, string> Head = delegate(RectangleF c, string t) { g.FillEllipse(acc, c.X + pad, c.Y + 20 * u, 7 * u, 7 * u); g.DrawString(t, fH, head, c.X + pad + 14 * u, c.Y + 13 * u); };
+                // weather: "Pharr  40°F  -  Clear  -  H 69° L 36°"
                 if (MiniWeather.Length > 0)
                 {
-                    string t = MiniWeather.Length > 30 ? MiniWeather.Substring(0, 30) : MiniWeather; float tw = g.MeasureString(t, f).Width;
-                    RectangleF c = Chip(tw + hh * 0.7f);
-                    g.DrawString(t, f, Brushes.White, c.X + hh * 0.35f, c.Y + (hh - f.GetHeight(g)) / 2);
+                    string[] wp = MiniWeather.Split(new string[] { "  -  " }, StringSplitOptions.None);
+                    int sp = wp[0].LastIndexOf("  ");
+                    string city = sp > 0 ? wp[0].Substring(0, sp).Trim() : "WEATHER", temp = sp > 0 ? wp[0].Substring(sp + 2).Trim() : wp[0];
+                    RectangleF c = Card(140 * u); Head(c, city.ToUpper());
+                    WidgetBoard.WeatherIcon(g, new RectangleF(c.X + pad, c.Y + 46 * u, 62 * u, 62 * u), MiniCode);
+                    g.DrawString(temp, fT, Brushes.White, c.X + pad + 72 * u, c.Y + 38 * u);
+                    if (wp.Length > 1) g.DrawString(string.Join("  -  ", wp, 1, wp.Length - 1), fS, soft, new RectangleF(c.X + pad + 76 * u, c.Y + 98 * u, c.Width - pad * 2 - 76 * u, 26 * u), one);
                 }
+                // now playing
+                if (NowOn && (NowTitle ?? "").Length > 0)
                 {
-                    int cn = DualSenseReader.Count(); string[] bats = DualSenseReader.Batteries;
-                    for (int q = Math.Min(cn, 4) - 1; q >= 0; q--)
+                    RectangleF c = Card(110 * u); Head(c, NowPlaying ? "NOW PLAYING" : "PAUSED");
+                    g.DrawString(NowTitle, fM, Brushes.White, new RectangleF(c.X + pad, c.Y + 40 * u, c.Width - pad * 2, 30 * u), one);
+                    g.DrawString(Regex.Replace(NowArtist ?? "", "\\s+-\\s+(Spotify|YouTube Music|YouTube)$", ""), fS, soft, new RectangleF(c.X + pad, c.Y + 72 * u, c.Width - pad * 2, 26 * u), one);
+                }
+                // friends online + controllers, one card
+                int cn = DualSenseReader.Count();
+                if (FriendsOnline > 0 || cn > 0)
+                {
+                    RectangleF c = Card(96 * u); Head(c, "CONNECTED");
+                    float x = c.X + pad, ry = c.Y + 46 * u;
+                    if (FriendsOnline > 0)
                     {
-                        string bt = q < bats.Length ? bats[q] : "?"; string num = Regex.Match(bt, "\\d+").Value;
-                        string t = num.Length > 0 ? num + "%" : "-"; float tw = g.MeasureString(t, f).Width;
-                        RectangleF c = Chip(tw + hh * 1.75f);
-                        WidgetBoard.PadIcon(g, new RectangleF(c.X + hh * 0.3f, c.Y + hh * 0.24f, hh * 1.0f, hh * 0.62f), Gfx.Accent1);
-                        int pct; int.TryParse(num, out pct);
-                        using (Brush tb = new SolidBrush(num.Length > 0 && pct <= 15 ? Color.FromArgb(255, 255, 110, 110) : Color.White)) g.DrawString(t, f, tb, c.X + hh * 1.42f, c.Y + (hh - f.GetHeight(g)) / 2);
+                        using (Brush gb = new SolidBrush(Color.FromArgb(255, 35, 165, 90))) g.FillEllipse(gb, x, ry + 9 * u, 11 * u, 11 * u);
+                        string t = FriendsOnline + " friend" + (FriendsOnline == 1 ? "" : "s") + " online"; g.DrawString(t, fS, Brushes.White, x + 18 * u, ry);
+                        x += g.MeasureString(t, fS).Width + 34 * u;
+                    }
+                    string[] bats = DualSenseReader.Batteries;
+                    for (int q = 0; q < Math.Min(cn, 2); q++)
+                    {
+                        string num = Regex.Match(q < bats.Length ? bats[q] : "", "\\d+").Value; int pct; int.TryParse(num, out pct);
+                        WidgetBoard.PadIcon(g, new RectangleF(x, ry + 3 * u, 30 * u, 19 * u), a1);
+                        using (Brush tb = new SolidBrush(num.Length > 0 && pct <= 15 ? Color.FromArgb(255, 255, 110, 110) : Color.White)) g.DrawString(num.Length > 0 ? num + "%" : "-", fS, tb, x + 36 * u, ry);
+                        x += 100 * u;
                     }
                 }
             }
+            g.SmoothingMode = sm;
         }
         public bool NowOn, NowPlaying, NowMuted; public string NowTitle = "", NowArtist = ""; public Bitmap NowArt; public int NowSel = -1;
         public string Query = ""; public bool SearchSel, Typing;
@@ -16538,7 +16569,7 @@ Write-Output 'FILES OK'
             // only one screen: the important ones (controller, weather, friends) sit small on the home screen instead
             bool solo = o == null && Settings.Get("widgets", "on") != "off";
             if (view != null && view.Solo != solo) { view.Solo = solo; view.Dirty2(view.MiniRect()); }
-            if (view != null && solo && Environment.TickCount - miniAt > 5000) { miniAt = Environment.TickCount; view.MiniWeather = weatherNow; view.Dirty2(view.MiniRect()); }
+            if (view != null && solo && Environment.TickCount - miniAt > 5000) { miniAt = Environment.TickCount; view.MiniWeather = weatherNow; view.MiniCode = weatherCode; view.Dirty2(view.MiniRect()); }
             if (solo || o != null) WeatherTick();
             bool want = o != null && !gameMode && Settings.Get("widgets", "on") != "off";
             if (!want) { if (widgets != null && widgets.Visible) widgets.Hide(); return; }
