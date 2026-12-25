@@ -76,9 +76,33 @@
   .btn.small { padding:9px; font-size:14px; margin-top:8px; }
   .shotcard { max-width:min(96vw,1100px); padding:12px; }
   .shotbar { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; } .shotbar .sp { flex:1; } .shotbar span { color:var(--dim); font-size:13px; }
-  .shotwrap { position:relative; } #shotImg { width:100%; border-radius:12px; background:#000; display:block; min-height:120px; touch-action:manipulation; cursor:crosshair; }
+  .shotwrap { position:relative; flex:1; display:flex; align-items:center; justify-content:center; min-height:0; overflow:hidden; background:#000; } #shotImg { max-width:100%; max-height:100%; display:block; touch-action:manipulation; cursor:crosshair; }
   #tapDot { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 2px #3d8bff; pointer-events:none; opacity:0; transition:opacity .5s; }
   .ctl { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .ctl .chip { padding:6px 10px; font-size:13px; } .chip.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .viewer { position:fixed; inset:0; z-index:6; background:#05070f; display:none; flex-direction:column; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .viewer.show { display:flex; }
+  .vbar, .vtools { display:flex; align-items:center; gap:6px; padding:10px 10px; }
+  .vtools { border-top:1px solid var(--line); }
+  .vb { width:40px; height:40px; border-radius:12px; border:1px solid var(--line); background:var(--panel); color:var(--text); display:grid; place-items:center; flex:none; cursor:pointer; }
+  .vb.on { background:var(--blue); border-color:var(--blue); }
+  .seg { display:flex; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:3px; gap:2px; }
+  .seg button { border:0; background:none; color:var(--dim); font:600 13px -apple-system,system-ui,sans-serif; padding:8px 11px; border-radius:9px; cursor:pointer; }
+  .seg button.on { background:var(--blue); color:#fff; }
+  .modes { flex:1; min-width:0; justify-content:space-between; } .modes button { flex:1; padding:8px 2px; }
+  [hidden] { display:none !important; }
+  .live { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  .live.on::before { content:""; width:8px; height:8px; border-radius:50%; background:#e0405a; box-shadow:0 0 6px #e0405a; }
+  .vhint { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:rgba(0,0,0,.6); color:#cfd8f5; font-size:12px; padding:5px 10px; border-radius:10px; pointer-events:none; white-space:nowrap; }
+  .kb { display:none; padding:0 12px 12px; } .kb.show { display:block; }
+  .keys { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
+  .keys button { padding:10px 4px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:14px -apple-system,system-ui,sans-serif; }
+  .crd { display:block; text-align:center; margin-top:10px; color:var(--blue2); font-size:13px; text-decoration:none; }
+  .mic { width:46px; height:46px; border-radius:50%; border:0; flex:none; display:grid; place-items:center; color:#fff; background:linear-gradient(180deg,#4d95ff,#2a6fe0); box-shadow:0 4px 14px rgba(61,139,255,.35); cursor:pointer; }
+  .mic.rec { background:linear-gradient(180deg,#f05a72,#c22d47); animation:pulse 1s infinite; }
+  .mic.busy { opacity:.6; }
+  .pill { display:none; margin:0 auto 8px; width:max-content; max-width:90%; padding:6px 12px; border-radius:14px; background:var(--panel); border:1px solid var(--line); color:var(--blue2); font-size:13px; }
+  .pill.show { display:block; }
+  .ib .off { display:none; } .ib.on .on { display:inline; } .ib:not(.on) .on { display:none; } .ib:not(.on) .off { display:inline; }
   .tbox { flex:1; min-width:0; padding:10px 14px; border-radius:21px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:15px -apple-system,system-ui,sans-serif; outline:none; }
   #screen .row { margin-top:8px; }
   .steps { text-align:left; color:var(--dim); font-size:14px; margin:14px 0 0; padding-left:20px; } .steps b { color:var(--text); }
@@ -89,23 +113,23 @@
   <div class="orb" id="orb"><i></i></div>
   <div><h1 id="name">Jarvis</h1><small><span class="dot" id="dot"></span><span id="status">Connecting…</span></small></div>
   <div class="sp"></div>
-  <button class="ib" id="screenBtn" title="See your PC's screen" aria-label="See your PC's screen">🖥️</button>
-  <button class="ib" id="voiceBtn" title="Read replies out loud" aria-label="Read replies out loud">🔈</button>
-  <button class="ib" id="menuBtn" title="Settings" aria-label="Settings">⋯</button>
+  <button class="ib" id="screenBtn" title="See and control your PC" aria-label="See and control your PC"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>
+  <button class="ib" id="voiceBtn" title="Read replies out loud" aria-label="Read replies out loud"><span class="on"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></span><span class="off"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg></span></button>
+  <button class="ib" id="menuBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
 </header>
 <div id="log" aria-live="polite"></div>
 <footer>
   <div class="chips">
-    <div class="chip" id="teachChip">🎓 Teach him a video</div>
-    <div class="chip" data-say="turn off the lights">💡 Lights off</div>
-    <div class="chip" data-say="what's going on with my PC right now?">🖥️ PC status</div>
-    <div class="chip" data-say="what did you learn today?">🧠 What did you learn?</div>
+    <button class="chip" id="teachChip">Teach a video</button>
+    <button class="chip" data-say="turn off the lights">Lights off</button>
+    <button class="chip" data-say="what did you learn today?">What did you learn?</button>
   </div>
-  <button class="talk" id="talk" aria-label="Tap to talk"><span class="ring"></span><span id="talkLabel">Tap to talk to Jarvis</span></button>
+  <div class="pill" id="talkLabel"></div>
   <div class="row">
     <textarea id="box" rows="1" placeholder="Message Jarvis" enterkeyhint="send" autocomplete="off"></textarea>
-    <button class="rb" id="mic" aria-label="Talk">🎙️</button>
-    <button class="rb send" id="send" aria-label="Send">➤</button>
+    <button class="rb send" id="send" aria-label="Send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+    <button class="mic" id="talk" aria-label="Tap to talk"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+    <span id="mic" hidden></span>
   </div>
 </footer>
 
@@ -160,23 +184,32 @@
   </div>
 </div>
 
-<div class="sheet" id="screen">
-  <div class="card wide shotcard">
-    <div class="shotbar"><b>Your PC</b><span id="shotInfo"></span><span class="sp"></span>
-      <button class="chip" id="shotMon">Other screen</button><button class="chip" id="shotLive">⏸ Pause</button><button class="chip" id="shotClose">Close</button></div>
-    <div class="shotwrap"><img id="shotImg" alt="Your PC's screen"><div id="tapDot"></div></div>
-    <div class="ctl">
-      <button class="chip on" data-mode="click">👆 Click</button><button class="chip" data-mode="dblclick">Double</button><button class="chip" data-mode="rclick">Right click</button><button class="chip" data-mode="move">Move only</button>
-      <button class="chip" data-scroll="-3">▲ Scroll</button><button class="chip" data-scroll="3">▼ Scroll</button>
+<div class="viewer" id="screen">
+  <div class="vbar">
+    <button class="vb" id="shotClose" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="seg" id="monSeg"></div>
+    <span class="sp"></span>
+    <span class="live" id="shotInfo"></span>
+    <button class="vb" id="shotLive" aria-label="Pause"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M16 5v14"/></svg></button>
+    <button class="vb" id="shotMon" hidden></button>
+  </div>
+  <div class="shotwrap"><img id="shotImg" alt="Your PC's screen"><div id="tapDot"></div><div class="vhint" id="shotHint">Loading your screen…</div></div>
+  <div class="vtools">
+    <div class="seg modes">
+      <button data-mode="click" class="on">Click</button><button data-mode="dblclick">Double</button><button data-mode="rclick">Right</button><button data-mode="move">Move</button>
     </div>
-    <div class="ctl">
-      <button class="chip" data-key="enter">Enter</button><button class="chip" data-key="back">⌫</button><button class="chip" data-key="esc">Esc</button><button class="chip" data-key="tab">Tab</button>
-      <button class="chip" data-key="up">↑</button><button class="chip" data-key="down">↓</button><button class="chip" data-key="left">←</button><button class="chip" data-key="right">→</button>
-      <button class="chip" data-key="win">⊞ Start</button><button class="chip" data-key="alttab">Switch app</button><button class="chip" data-key="desktop">Desktop</button><button class="chip" data-key="close">Close app</button>
+    <button class="vb" data-scroll="-3" aria-label="Scroll up"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button class="vb" data-scroll="3" aria-label="Scroll down"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button class="vb" id="kbBtn" aria-label="Keyboard"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+  </div>
+  <div class="kb" id="kb">
+    <div class="row"><input id="typeBox" class="tbox" placeholder="Type on your PC…" autocomplete="off" autocapitalize="off"><button class="rb send" id="typeSend" aria-label="Type it"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button></div>
+    <div class="keys">
+      <button data-key="enter">Enter</button><button data-key="back">⌫</button><button data-key="esc">Esc</button><button data-key="tab">Tab</button>
+      <button data-key="up">↑</button><button data-key="down">↓</button><button data-key="left">←</button><button data-key="right">→</button>
+      <button data-key="win">Start</button><button data-key="alttab">Switch app</button><button data-key="desktop">Desktop</button><button data-key="close">Close app</button>
     </div>
-    <div class="row"><input id="typeBox" class="tbox" placeholder="Type on your PC…" autocomplete="off" autocapitalize="off"><button class="rb send" id="typeSend" aria-label="Type it">➤</button></div>
-    <p class="hint" id="shotHint">Loading your screen…</p>
-    <p class="hint">This view updates every few seconds. For smooth video and full control, use <a href="https://remotedesktop.google.com/access" target="_blank" rel="noopener" style="color:var(--blue2)">Chrome Remote Desktop</a> (ask Jarvis to set it up).</p>
+    <a class="crd" href="https://remotedesktop.google.com/access" target="_blank" rel="noopener">Smoother video: Chrome Remote Desktop →</a>
   </div>
 </div>
 
@@ -274,7 +307,7 @@
     if (m.t === "audio" && m.url) { playVoice(m.url); return; }
     if (m.t === "settings") { showSettings(m); return; }
     if (m.t === "mon") { shotMon = parseInt(m.mon || "0", 10) || 0; return; }
-    if (m.t === "shot") { if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0; if (!$("screen").classList.contains("show")) { $("screen").classList.add("show"); liveOn = false; $("shotLive").textContent = "▶ Live"; } showShot(m); return; }
+    if (m.t === "shot") { if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0; if (!$("screen").classList.contains("show")) { $("screen").classList.add("show"); setLive(false); } showShot(m); return; }
     if (m.t === "say" && m.text) {
       stopTyping();
       add("him", m.text);
@@ -333,7 +366,8 @@
   function talkUi(state, label) {
     recState = state;
     const b = $("talk"); b.classList.toggle("rec", state === "rec"); b.classList.toggle("busy", state === "busy");
-    $("talkLabel").textContent = label || (state === "rec" ? "Listening… tap to send" : state === "busy" ? "Sending…" : "Tap to talk to " + botName);
+    const t = label || (state === "rec" ? "Listening… tap the mic to send" : state === "busy" ? "Sending…" : "");
+    $("talkLabel").textContent = t; $("talkLabel").classList.toggle("show", !!t);
     $("mic").classList.toggle("rec", state === "rec");
   }
   let proc = null, srcNode = null, pcmChunks = [], vadTimer = null;
@@ -443,7 +477,7 @@
       if (v) u.voice = v; u.rate = 1.05; speechSynthesis.speak(u);
     } catch (e) {}
   }
-  function toggleSpeak(on) { speak = on === undefined ? !speak : on; store.set("speak", speak ? "1" : "0"); $("voiceBtn").classList.toggle("on", speak); $("voiceBtn").textContent = speak ? "🔊" : "🔈"; if (!speak) try { speechSynthesis.cancel(); } catch (e) {} }
+  function toggleSpeak(on) { speak = on === undefined ? !speak : on; store.set("speak", speak ? "1" : "0"); $("voiceBtn").classList.toggle("on", speak); if (!speak) try { speechSynthesis.cancel(); } catch (e) {} }
   $("voiceBtn").onclick = () => toggleSpeak();
 
   // ---------- typing
@@ -532,14 +566,30 @@
       const b = await openBytes(new Uint8Array(await (await fetch(m.url)).arrayBuffer())); if (!b) return;
       const u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" }));
       $("shotImg").src = u; if (lastShotUrl) URL.revokeObjectURL(lastShotUrl); lastShotUrl = u;
-      $("shotHint").textContent = (liveOn ? "Live · " : "Paused · ") + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " · tap the picture to " + (tapMode === "move" ? "move the mouse" : tapMode === "rclick" ? "right click" : tapMode === "dblclick" ? "double click" : "click");
-      $("shotInfo").textContent = shotMons > 1 ? "Screen " + (shotMon + 1) + " of " + shotMons : "";
-      $("shotMon").style.display = shotMons > 1 ? "" : "none";
+      $("shotHint").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " · tap to " + ({ move: "move the mouse", rclick: "right click", dblclick: "double click" }[tapMode] || "click");
+      buildMons();
     } catch (e) {}
     // live: the next picture as soon as this one is shown (the relay sets the pace), for up to 5 minutes after the last touch
     if (liveOn && $("screen").classList.contains("show")) { if (Date.now() > liveUntil) setLive(false); else setTimeout(askShot, 3200); }
   }
-  function setLive(on) { liveOn = on; $("shotLive").textContent = on ? "⏸ Pause" : "▶ Live"; if (on) { liveUntil = Date.now() + 300000; askShot(); } }
+  const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 5v14M16 5v14"/></svg>';
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>';
+  function setLive(on) {
+    liveOn = on; $("shotLive").innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+    $("shotInfo").textContent = on ? "Live" : "Paused"; $("shotInfo").classList.toggle("on", on);
+    if (on) { liveUntil = Date.now() + 300000; askShot(); }
+  }
+  // one button per monitor (1 = your main screen)
+  function buildMons() {
+    const seg = $("monSeg"); if (seg.childElementCount === shotMons && seg.dataset.cur == shotMon) return;
+    seg.innerHTML = ""; seg.dataset.cur = shotMon; seg.style.display = shotMons > 1 ? "" : "none";
+    for (let i = 0; i < shotMons; i++) {
+      const b = document.createElement("button"); b.textContent = i === 0 ? "Main" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
+      b.onclick = () => { shotMon = i; seg.dataset.cur = -1; buildMons(); shotPending = false; $("shotHint").textContent = "Loading…"; askShot(); };
+      seg.appendChild(b);
+    }
+  }
+  $("kbBtn").onclick = () => { const k = $("kb"); k.classList.toggle("show"); $("kbBtn").classList.toggle("on", k.classList.contains("show")); if (k.classList.contains("show")) $("typeBox").focus(); };
   const touched = () => { liveUntil = Date.now() + 300000; if (!liveOn) setLive(true); };
   function input(o) { touched(); o.t = "input"; o.mon = String(shotMon); send(o).catch(() => {}); setTimeout(() => { shotPending = false; askShot(); }, 900); }
   $("shotImg").addEventListener("click", (e) => {
@@ -555,7 +605,7 @@
   const typeIt = () => { const v = $("typeBox").value; if (!v) return; $("typeBox").value = ""; input({ do: "type", text: v }); };
   $("typeSend").onclick = typeIt; $("typeBox").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); typeIt(); } });
   $("screenBtn").onclick = () => { $("screen").classList.add("show"); $("shotHint").textContent = "Loading your screen…"; shotPending = false; setLive(true); };
-  $("shotClose").onclick = () => { $("screen").classList.remove("show"); liveOn = false; };
+  $("shotClose").onclick = () => { $("screen").classList.remove("show"); liveOn = false; $("kb").classList.remove("show"); $("kbBtn").classList.remove("on"); };
   $("shotLive").onclick = () => setLive(!liveOn);
   $("shotMon").onclick = () => { shotMon = (shotMon + 1) % Math.max(1, shotMons); shotPending = false; askShot(); };
 
