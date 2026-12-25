@@ -334,10 +334,12 @@
       return;
     }
     if (m.t === "settings") { showSettings(m); return; }
-    if (m.t === "mon") { shotMon = parseInt(m.mon || "0", 10) || 0; return; }
+    if (m.t === "mon") { const nm = parseInt(m.mon || "0", 10) || 0; if (nm !== shotMon) { shotMon = nm; if (viewerOpen()) { buildMons(); startLive(); } } return; }
     if (m.t === "shot") {
       if (m.live && !viewerOpen()) return;                 // leftover live picture after closing
-      if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0;
+      // a live picture of the other monitor (sent just before you switched) never flips the view
+      if (m.live && viewerOpen() && String(parseInt(m.mon || "0", 10) || 0) !== String(shotMon)) return;
+      if (!m.live && !viewerOpen() && m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0;
       if (!viewerOpen()) openViewer();                     // "show me my screen" from Jarvis opens it (and goes live)
       showShot(m); return;
     }

@@ -17225,6 +17225,7 @@ Write-Output 'FILES OK'
         int shotLastAt = -100000;
         void PhoneScreen(int mon, int maxW, long quality)
         {
+            if (gameMode) { PhoneReply("say", "A game is running, so I'm not sending screen pictures - it keeps your game smooth"); return; }
             int wait = Math.Max(0, 2500 - (Environment.TickCount - shotLastAt));      // pictures at most every 2.5 s, so the relay doesn't block them
             shotLastAt = Environment.TickCount + wait;
             Rectangle[] all = OrderedScreens();
@@ -17280,6 +17281,8 @@ Write-Output 'FILES OK'
                     while (Environment.TickCount - liveUntil < 0)
                     {
                         int started = Environment.TickCount;
+                        // a game is running: no screen pictures at all, so the game gets the whole PC
+                        if (gameMode || QuickMenu.GameRunning) { Thread.Sleep(1000); continue; }
                         try
                         {
                             Rectangle[] all = OrderedScreens(); int m = liveMon;
