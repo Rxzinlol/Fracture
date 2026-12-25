@@ -3685,7 +3685,12 @@ while ($true) {
             string json = Dec(msg.Groups[1].Value);
             if (json == null || json.Length > 6000) return;
             long ts; long.TryParse(VoiceAi.Field(json, "ts"), out ts);
-            if (Math.Abs(Now() - ts) > 15 * 60000) { Log.Write("phone: ignored an old message"); return; }
+            // texts and "learn this video" sent while the PC was off still count when it comes back (up to 12 hours);
+            // taps, screen requests and settings from back then don't (they'd act on a screen nobody's looking at)
+            string kind = VoiceAi.Field(json, "t");
+            long maxAge = (kind == "msg" || kind == "learn") ? 12L * 3600000 : 15 * 60000;
+            if (Math.Abs(Now() - ts) > maxAge) { Log.Write("phone: ignored an old message"); return; }
+            if (Now() - ts > 15 * 60000) Log.Write("phone: doing a " + kind + " sent while the PC was off");
             if (OnMsg != null) OnMsg(json);
         }
     }
