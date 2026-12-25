@@ -117,6 +117,10 @@
   .viewer.fs.rot .vcap { display:none; }
   .seg button { white-space:nowrap; } #shotInfo { font-size:0; gap:0; } #shotInfo.on::before { margin-right:2px; }
   .vb.fsb { width:auto; padding:0 12px; gap:6px; display:flex; align-items:center; font:600 13px -apple-system,system-ui,sans-serif; }
+  .row2 { display:flex; gap:10px; } .row2 .btn { flex:1; }
+  .tvpw { display:none; position:absolute; top:10px; left:50%; transform:translateX(-50%); gap:8px; z-index:2; }
+  .viewer.tvmode .tvpw { display:flex; }
+  .tvpw button { border:1px solid var(--line); background:rgba(10,14,30,.8); color:#fff; font:600 13px -apple-system,system-ui,sans-serif; padding:8px 14px; border-radius:12px; cursor:pointer; }
   .kb { display:none; padding:0 12px 12px; } .kb.show { display:block; }
   .keys { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px; }
   .keys button { padding:10px 4px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:14px -apple-system,system-ui,sans-serif; }
@@ -198,6 +202,8 @@
     <label class="tg"><input type="checkbox" id="sVoicereply"> Talk out loud on the PC</label>
     <label class="tg"><input type="checkbox" id="sConvo"> Keep listening after he answers (PC)</label>
     <label class="tg"><input type="checkbox" id="sKeepawake"> Keep my PC awake while this phone is connected</label>
+    <h3>Your TV</h3>
+    <div class="row2"><button class="btn" id="tvOn" style="background:#1c5a3a">Turn TV on</button><button class="btn" id="tvOff" style="background:#5a2030">Turn TV off</button></div>
     <h3>Your PC</h3>
     <button class="btn" id="pRestart" style="background:#5a3a10">Restart PC</button>
     <button class="btn" id="pCancel" style="background:var(--line)">Cancel restart</button>
@@ -223,6 +229,7 @@
     <div class="vcap" id="vCap"></div>
     <div class="vhint" id="shotHint">Loading your screen…</div>
     <button class="vb fsx" id="fsExit" aria-label="Exit full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+    <div class="tvpw" id="tvPw"><button id="tvOn2">TV on</button><button id="tvOff2">TV off</button></div>
     <button class="mic vmic fsmic" id="vTalk2" aria-label="Talk to Jarvis"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   </div>
   <div class="vtools">
@@ -244,7 +251,7 @@
 <script>
 (() => {
   "use strict";
-  const APP_VERSION = "1.3.5";
+  const APP_VERSION = "1.3.6";
   async function checkUpdate() {
     try {
       const r = await fetch(location.pathname + "?u=" + Date.now(), { cache: "no-store" }); const h = await r.text();
@@ -704,7 +711,7 @@
       const b = document.createElement("button"); b.textContent = i === 99 ? "TV" : i === 0 ? "Main" : i === 1 ? "2nd" : "Screen " + (i + 1); b.classList.toggle("on", i === shotMon);
       b.onclick = () => {
         if (i === shotMon) return;
-        shotMon = i; seg.dataset.cur = -1; buildMons(); startLive();
+        shotMon = i; seg.dataset.cur = -1; buildMons(); startLive(); $("screen").classList.toggle("tvmode", i === 99);
         // the last picture of that screen right away (dimmed until the live one arrives)
         if (picCache[i]) { $("shotImg").src = picCache[i]; $("shotImg").style.opacity = .75; fitShot(); } else $("shotImg").style.opacity = .35;
       };
@@ -771,6 +778,11 @@
   document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest(".sheet").classList.remove("show")));
   document.querySelectorAll("#teach, #menu").forEach((sh) => sh.addEventListener("click", (e) => { if (e.target === sh) sh.classList.remove("show"); }));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll("#teach.show, #menu.show").forEach((x) => x.classList.remove("show")); });
+
+  // TV power: the same as asking Jarvis "turn on the TV" / "turn off the TV"
+  const tvPower = (on) => { const t = on ? "Turn on the TV" : "Turn off the TV"; $("menu").classList.remove("show"); sendText(t); };
+  $("tvOn").onclick = () => tvPower(true); $("tvOff").onclick = () => tvPower(false);
+  $("tvOn2").onclick = () => { tvPower(true); flashHint("Turning the TV on…"); }; $("tvOff2").onclick = () => { tvPower(false); flashHint("Turning the TV off…"); };
   // ---------- menu
   $("menuBtn").onclick = () => { $("menu").classList.add("show"); send({ t: "getset" }).catch(() => {}); };
   $("menuClose").onclick = () => $("menu").classList.remove("show");
