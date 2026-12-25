@@ -302,7 +302,16 @@
   }
 
   // ---------- relay
+  // the same daily limits as the PC: 600 messages, plus a separate 4000 for screen taps and live-view check-ins
+  function allowed(obj) {
+    const live = obj.t === "input" || obj.t === "screen", key = live ? "sentLive" : "sent";
+    const day = new Date().toDateString(); let c = {}; try { c = JSON.parse(store.get(key, "{}")); } catch (e) {}
+    if (c.d !== day) c = { d: day, n: 0 };
+    if (c.n >= (live ? 4000 : 600)) return false;
+    c.n++; store.set(key, JSON.stringify(c)); return true;
+  }
   async function send(obj) {
+    if (!allowed(obj)) throw new Error("daily limit reached - it resets at midnight");
     const body = await seal(obj);
     const r = await fetch(RELAY + upTopic, { method: "POST", body });
     if (!r.ok) throw new Error("relay " + r.status);
