@@ -6439,7 +6439,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.9";
+        public const string Version = "1.3.0";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -16995,7 +16995,14 @@ Write-Output 'FILES OK'
             if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
             if (t == "getset") { PhoneSettings(); return; }
             if (t == "set") { PhoneSet(VoiceAi.Field(json, "key"), VoiceAi.Field(json, "val")); return; }
-            if (t == "screen") { int mo; int.TryParse(VoiceAi.Field(json, "mon"), out mo); PhoneScreen(mo); return; }
+            if (t == "screen")
+            {
+                int mo; int.TryParse(VoiceAi.Field(json, "mon"), out mo);
+                int sw; if (!int.TryParse(VoiceAi.Field(json, "w"), out sw) || sw < 320 || sw > 1920) sw = 1280;
+                int sq; if (!int.TryParse(VoiceAi.Field(json, "q"), out sq) || sq < 20 || sq > 90) sq = 55;
+                PhoneScreen(mo, sw, sq); return;
+            }
+            if (t == "input") { Log.Write("phone control: " + VoiceAi.Field(json, "do")); PhoneInput(json); return; }
             if (t == "power") { PhonePower(VoiceAi.Field(json, "do")); return; }
             if (t == "voice")
             {
@@ -17050,6 +17057,17 @@ Write-Output 'FILES OK'
             string text = VoiceAi.Field(json, "text");
             if (text.Length == 0 || text.Length > 1500) return;
             Log.Write("phone: \"" + text + "\"");
+            // "show me my screen" from the phone: the picture goes straight to the app (tap it there to control the PC)
+            if (Regex.IsMatch(text, "(?i)\\b(show|see|look at|send|pull up|check)\\b.{0,25}\\b(my |the )?(screen|pc|computer|desktop|monitor)\\b") && !Regex.IsMatch(text, "(?i)\\b(tv|television)\\b"))
+            {
+                // which monitor: "second / other / right / 2" = the second one
+                int mon = Regex.IsMatch(text, "(?i)\\b(second|2nd|other|right|side|two|2)\\b") && Screen.AllScreens.Length > 1 ? 1 : 0;
+                if (Regex.IsMatch(text, "(?i)\\b(third|3rd|three|3)\\b") && Screen.AllScreens.Length > 2) mon = 2;
+                phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
+                PhoneSay((mon == 0 ? "Here's your main screen" : "Here's your " + (mon == 1 ? "second" : "third") + " screen") + " - tap the picture to control your PC");
+                PhoneLink.Send(JarvisFriends.Json("t", "mon", "mon", mon.ToString()));
+                PhoneScreen(mon); return;
+            }
             phoneUntil = Environment.TickCount + 180000; VoiceAi.PhoneUntil = phoneUntil;
             phoneCmd = true;
             try { CommandHeard(text); } finally { phoneCmd = false; }
@@ -17108,6 +17126,12 @@ Write-Output 'FILES OK'
         bool SetupHelp(string text)
         {
             string t = Regex.Replace((text ?? "").ToLowerInvariant(), "[^a-z0-9' ]", " ").Trim(); t = Regex.Replace(t, "\\s+", " ");
+            if (Regex.IsMatch(t, "\\b(remote desktop|teamviewer|team viewer|control (?:my|the) (?:pc|computer) from (?:my |the )?phone|smooth (?:screen|video)|stream my screen)\\b"))
+            {
+                try { Process.Start("https://remotedesktop.google.com/access"); } catch (Exception) { }
+                Say("I opened Chrome Remote Desktop on your PC. Sign in with your Google account, press Turn on, give this PC a name and pick a PIN - only you should know it. Then get the Chrome Remote Desktop app on your phone, sign in with the same account and tap this PC. That gives you smooth video and full control");
+                return true;
+            }
             if (Regex.IsMatch(t, "^(?:what'?s new|what is new|whats new|what'?s new in klyne|what changed|what can you do now|show me what'?s new|any new features)\\??$"))
             { Say(WhatsNew()); return true; }
             if (Regex.IsMatch(t, "^(?:how (?:do|can) i |can i |how to )(?:teach you|send you|show you|make you (?:watch|learn))(?: from)? (?:a |this |my )?(?:video|tiktok|reel|clip|youtube video|instagram|short)s?|^(?:can|do) you (?:learn from|watch) (?:tiktoks?|videos?|reels?|instagram|youtube)"))
@@ -17172,27 +17196,46 @@ Write-Output 'FILES OK'
             if (said != null) { bool sp = phoneSpeak; phoneSpeak = true; PhoneSay(said); phoneSpeak = sp; }
         }
         // the PC's screen for the phone app (one monitor, about 1280 wide)
-        void PhoneScreen(int mon)
+        void PhoneScreen(int mon) { PhoneScreen(mon, 1280, 55L); }
+        // Klyne's (main) screen first, then the others left to right - "second screen" always means the other monitor
+        Rectangle[] OrderedScreens()
         {
-            Screen[] all = Screen.AllScreens;
-            Rectangle b = mon >= 0 && mon < all.Length ? all[mon].Bounds : scr;
+            List<Rectangle> o = new List<Rectangle>(); o.Add(scr);
+            List<Rectangle> rest = new List<Rectangle>(); foreach (Screen sc in Screen.AllScreens) if (sc.Bounds != scr) rest.Add(sc.Bounds);
+            rest.Sort(delegate(Rectangle a, Rectangle c) { return a.X.CompareTo(c.X); }); o.AddRange(rest); return o.ToArray();
+        }
+        int shotLastAt = -100000;
+        void PhoneScreen(int mon, int maxW, long quality)
+        {
+            int wait = Math.Max(0, 2500 - (Environment.TickCount - shotLastAt));      // pictures at most every 2.5 s, so the relay doesn't block them
+            shotLastAt = Environment.TickCount + wait;
+            Rectangle[] all = OrderedScreens();
+            Rectangle b = mon >= 0 && mon < all.Length ? all[mon] : scr;
             int n = all.Length;
             new Thread(delegate()
             {
                 try
                 {
-                    int w = Math.Min(1280, b.Width), h = (int)((long)b.Height * w / b.Width);
+                    if (wait > 0) Thread.Sleep(wait);
+                    int w = Math.Min(maxW, b.Width), h = (int)((long)b.Height * w / b.Width);
                     byte[] jpg;
                     using (Bitmap full = new Bitmap(b.Width, b.Height))
                     {
-                        using (Graphics g = Graphics.FromImage(full)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
+                        using (Graphics g = Graphics.FromImage(full))
+                        {
+                            g.CopyFromScreen(b.Location, Point.Empty, b.Size);
+                            // the mouse pointer, so he can see where he is
+                            Point cp = Cursor.Position;
+                            if (b.Contains(cp)) using (Pen pk = new Pen(Color.Black, 3)) using (SolidBrush wb = new SolidBrush(Color.White))
+                            { int x = cp.X - b.X, y = cp.Y - b.Y, k = Math.Max(14, b.Width / 90); Point[] arrow = { new Point(x, y), new Point(x, y + k * 2), new Point(x + k / 2, y + k * 3 / 2), new Point(x + k, y + k * 2 + k / 2), new Point(x + k + k / 3, y + k * 2), new Point(x + k * 3 / 4, y + k * 3 / 2), new Point(x + k + k / 2, y + k * 3 / 2) }; g.FillPolygon(wb, arrow); g.DrawPolygon(pk, arrow); }
+                        }
                         using (Bitmap small = new Bitmap(w, h))
                         {
                             using (Graphics g2 = Graphics.FromImage(small)) { g2.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear; g2.DrawImage(full, 0, 0, w, h); }
                             System.Drawing.Imaging.ImageCodecInfo codec = null;
                             foreach (System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") codec = c;
                             System.Drawing.Imaging.EncoderParameters ep = new System.Drawing.Imaging.EncoderParameters(1);
-                            ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 55L);
+                            ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
                             using (MemoryStream ms = new MemoryStream()) { small.Save(ms, codec, ep); jpg = ms.ToArray(); }
                         }
                     }
@@ -17202,6 +17245,50 @@ Write-Output 'FILES OK'
                 catch (Exception ex) { Log.Write("phone: screen - " + ex.Message); }
             }) { IsBackground = true }.Start();
         }
+
+        // ===== REMOTE CONTROL from the phone app: tap = click, right click, double click, scroll, typing, keys =====
+        void PhoneInput(string json)
+        {
+            string act = VoiceAi.Field(json, "do");
+            int mon; int.TryParse(VoiceAi.Field(json, "mon"), out mon);
+            Rectangle[] all = OrderedScreens(); Rectangle b = mon >= 0 && mon < all.Length ? all[mon] : scr;
+            double fx, fy;
+            bool hasXY = double.TryParse(VoiceAi.Field(json, "x"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fx)
+                       & double.TryParse(VoiceAi.Field(json, "y"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out fy);
+            try
+            {
+                if (hasXY && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1) Win.SetCursorPos(b.X + (int)(fx * (b.Width - 1)), b.Y + (int)(fy * (b.Height - 1)));
+                switch (act)
+                {
+                    case "click": Win.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Win.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); break;
+                    case "dblclick": for (int i = 0; i < 2; i++) { Win.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); Win.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); } break;
+                    case "rclick": Win.mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero); Win.mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero); break;
+                    case "scroll": { int d; int.TryParse(VoiceAi.Field(json, "dy"), out d); d = Math.Max(-10, Math.Min(10, d)); Win.mouse_event(0x0800, 0, 0, -d * 120, UIntPtr.Zero); break; }
+                    case "move": break;
+                    case "type":
+                        {
+                            string tx = VoiceAi.Field(json, "text"); if (tx.Length > 500) tx = tx.Substring(0, 500);
+                            SendKeys.SendWait(Regex.Replace(tx, "[+^%~(){}\\[\\]]", "{$0}")); break;
+                        }
+                    case "key":
+                        {
+                            string k = VoiceAi.Field(json, "key");
+                            string[][] map = { new string[] { "enter", "{ENTER}" }, new string[] { "esc", "{ESC}" }, new string[] { "back", "{BACKSPACE}" }, new string[] { "tab", "{TAB}" },
+                                               new string[] { "up", "{UP}" }, new string[] { "down", "{DOWN}" }, new string[] { "left", "{LEFT}" }, new string[] { "right", "{RIGHT}" },
+                                               new string[] { "space", " " }, new string[] { "alttab", "%{TAB}" }, new string[] { "close", "%{F4}" }, new string[] { "f11", "{F11}" } };
+                            string send = null; foreach (string[] m in map) if (m[0] == k) send = m[1];
+                            if (k == "win") { keybd(0x5B, false); keybd(0x5B, true); }
+                            else if (k == "desktop") { keybd(0x5B, false); keybd(0x44, false); keybd(0x44, true); keybd(0x5B, true); }
+                            else if (send != null) SendKeys.SendWait(send);
+                            break;
+                        }
+                    default: return;
+                }
+            }
+            catch (Exception ex) { Log.Write("phone control: " + ex.Message); }
+        }
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        static void keybd(byte vk, bool up) { keybd_event(vk, 0, up ? 2u : 0u, UIntPtr.Zero); }
         // restart from the phone (never during a game); "cancel" stops a restart that's counting down
         void PhonePower(string what)
         {

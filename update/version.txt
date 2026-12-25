@@ -1,2 +1,2 @@
-version=1.2.9
-notes=Keeps your PC awake while your phone is connected (fixed). Phone app: change all of Jarvis's settings live, see your PC's screen, restart your PC. Apps open straight on your main screen, Jarvis stops listening after he finishes a task, and YouTube: no ads on the home screen, ad Skip pressed for you, and the controller no longer lands on channel names.
+version=1.3.0
+notes=Control your PC from the phone app: a live view of any monitor you can tap to click, scroll and type on. Ask Jarvis "show me my screen" or "show me my second monitor". For smooth video, say "set up remote desktop". Also keeps your PC awake while your phone is connected.
