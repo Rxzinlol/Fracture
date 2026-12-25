@@ -259,12 +259,39 @@
     return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
   }
 
+  // YouTube: no ads on the home screen and beside videos (sponsored cards, banners, ad panels), and a video ad's
+  // Skip button is pressed as soon as YouTube shows it.
+  if (NAV_ONLY && IS_TOP) {
+    try {
+      const st = document.createElement('style');
+      st.textContent = 'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-rich-item-renderer:has(ytd-ad-slot-renderer), ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer), ytd-promoted-sparkles-web-renderer, ytd-promoted-video-renderer, ytd-display-ad-renderer, ytd-banner-promo-renderer, #masthead-ad, ytd-statement-banner-renderer, ytd-rich-section-renderer:has(ytd-statement-banner-renderer), ytd-rich-section-renderer:has(ytd-ad-slot-renderer), #player-ads, ytd-companion-slot-renderer, ytd-action-companion-ad-renderer, ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"], ytd-search-pyv-renderer, .ytd-merch-shelf-renderer, ytd-merch-shelf-renderer { display: none !important; }';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) { }
+    setInterval(() => {
+      try {
+        const b = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button[id^="skip-button"]');
+        if (b && b.offsetParent !== null) b.click();
+      } catch (e) { }
+    }, 700);
+  }
+  // YouTube: a video card is ONE stop (thumbnail + title). The channel name, profile picture, the ⋮ menu and the
+  // hover buttons inside a card are skipped - landing on them made the highlight jump around inside the card.
+  const YT_CARD = 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model, ytd-rich-grid-media, ytd-playlist-video-renderer, ytd-reel-item-renderer, ytm-shorts-lockup-view-model, ytd-playlist-panel-video-renderer';
+  const YT_SKIP = '#avatar-link, #avatar, yt-avatar-shape, yt-decorated-avatar-view-model, .yt-lockup-metadata-view-model__avatar, ytd-channel-name, #channel-name, #channel-info, yt-content-metadata-view-model, ytd-menu-renderer, #menu, .yt-lockup-metadata-view-model__menu-button, ytd-thumbnail-overlay-toggle-button-renderer, #hover-overlays, ytd-badge-supported-renderer';
+  function ytSkip(el) {
+    if (!NAV_ONLY) return false;
+    if (!el.closest || !el.closest(YT_CARD)) return false;
+    if (el.closest(YT_SKIP)) return true;
+    const href = (el.getAttribute && el.getAttribute('href')) || '';
+    return /^\/(@|channel\/|c\/|user\/)/.test(href) || /youtube\.com\/(@|channel\/)/.test(href);
+  }
   // Candidates grouped so a video's thumbnail + title (same link) count as ONE item, like on a console.
   function collect() {
     const w = W(), h = H(), area = w * h;
     const groups = [], byHref = new Map();
     for (const el of allCandidates()) {
       if (el === ring) continue;
+      if (ytSkip(el)) continue;
       const q = el.getBoundingClientRect();
       if (q.width < 8 || q.height < 8) continue;
       if (q.bottom < -h * 1.5 || q.top > h * 2.5 || q.right < -w || q.left > w * 2) continue;

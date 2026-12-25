@@ -1,2 +1,2 @@
-version=1.2.7
-notes=Talk to Jarvis from your phone with the big talk button and hear him answer in his own voice, phone answers never open the PC mic, and "edit me a video" makes a film with the Lemo-Opuscar skill if you have it.
+version=1.2.8
+notes=Phone app: change all of Jarvis's settings live, see your PC's screen, restart your PC. Apps open straight on your main screen, Jarvis stops listening after he finishes a task, and YouTube: no ads on the home screen, ad Skip pressed for you, and the controller no longer lands on channel names.

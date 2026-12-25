@@ -3530,6 +3530,7 @@ while ($true) {
             }
         }
         // voice clips: the same encryption, raw bytes, sent as relay attachments on their own topic
+        const string FileBackup = "https://push.tchncs.de/";
         static string Files() { return "klyne-" + Hex(Sha("klyne-phone-files:" + Secret)).Substring(0, 28); }
         public static byte[] EncBytes(byte[] data)
         {
@@ -3561,7 +3562,7 @@ while ($true) {
         // only files on the relay itself are fetched
         public static byte[] Download(string url)
         {
-            if (!url.StartsWith(Relay + "file/") || url.Length > 200) return null;
+            if (!(url.StartsWith(Relay + "file/") || url.StartsWith(FileBackup + "file/")) || url.Length > 200) return null;
             try
             {
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
@@ -3576,11 +3577,19 @@ while ($true) {
             {
                 byte[] enc = EncBytes(data); if (enc.Length > 1900000) return null;
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                string resp;
-                using (WebClient wc = new WebClient()) { wc.Headers["Filename"] = "v.bin"; resp = Encoding.UTF8.GetString(wc.UploadData(Relay + Files(), "PUT", enc)); }
-                Match m = Regex.Match(resp, "\"url\"\\s*:\\s*\"(https://[^\"]+)\""); return m.Success ? m.Groups[1].Value : null;
+                foreach (string host in new string[] { Relay, FileBackup })        // a second relay if the first one refuses the file
+                {
+                    try
+                    {
+                        string resp;
+                        using (WebClient wc = new WebClient()) { wc.Headers["Filename"] = "v.bin"; resp = Encoding.UTF8.GetString(wc.UploadData(host + Files(), "PUT", enc)); }
+                        Match m = Regex.Match(resp, "\"url\"\\s*:\\s*\"(https://[^\"]+)\""); if (m.Success) return m.Groups[1].Value;
+                    }
+                    catch (Exception ex) { Log.Write("phone: couldn't send a file via " + host + " - " + ex.Message); }
+                }
+                return null;
             }
-            catch (Exception ex) { Log.Write("phone: couldn't send a voice clip - " + ex.Message); return null; }
+            catch (Exception ex) { Log.Write("phone: couldn't send a file - " + ex.Message); return null; }
         }
         static string Dec(string b64)
         {
@@ -6430,7 +6439,7 @@ while ($true) {
     // The update site holds version.txt ("version=1.0.1", "notes=..." lines), files.txt (one path per line) and those files.
     static class Updates
     {
-        public const string Version = "1.2.7";
+        public const string Version = "1.2.8";
         public const string DefaultSite = "https://raw.githubusercontent.com/Rxzinlol/Klyne/main/update/";        // the update site (Aaron's GitHub)
         public static string Site { get { string u = Settings.Get("updatesite", DefaultSite).Trim(); return u.Length == 0 || u.EndsWith("/") ? u : u + "/"; } }
         public static volatile bool Available; public static string LatestVersion = "", Notes = "";
@@ -9573,6 +9582,11 @@ Write-Output 'FILES OK'
         // ---- what it learns about you, the personality it grows, and the last few things you said (kept on this PC only)
         static string MemFile { get { return Path.Combine(Log.Dir, "ai-memory.txt"); } }
         static string SelfFile { get { return Path.Combine(Log.Dir, "ai-personality.txt"); } }
+        public static void SetTraits(List<string> t)
+        {
+            List<string> o = new List<string>(); foreach (string x in t) { string y = Regex.Replace(x ?? "", "[\\r\\n|]", " ").Trim(); if (y.Length >= 3 && y.Length <= 160 && o.Count < 30) o.Add(y); }
+            try { File.WriteAllLines(SelfFile, o.ToArray()); Settings.Set("personalityseeded", "1"); } catch (Exception) { }
+        }
         static readonly List<string> convo = new List<string>();
         public static List<string> Lines(string f) { List<string> o = new List<string>(); try { if (File.Exists(f)) foreach (string l in File.ReadAllLines(f)) if (l.Trim().Length > 0) o.Add(l.Trim()); } catch (Exception) { } return o; }
         static void AddLine(string f, string line, int keep)
@@ -16743,7 +16757,9 @@ Write-Output 'FILES OK'
                 IntPtr found = IntPtr.Zero;
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo(chromePath, "--app=" + url + " --start-fullscreen" + (edge ? " --load-extension=\"" + extDir + "\"" : ""));
+                    // opens straight on Klyne's screen (Chrome otherwise opens where its last window was, then it gets moved over)
+                    string place = " --window-position=" + tv.X + "," + tv.Y + " --window-size=" + tv.Width + "," + tv.Height;
+                    ProcessStartInfo psi = new ProcessStartInfo(chromePath, "--app=" + url + place + " --start-fullscreen" + (edge ? " --load-extension=\"" + extDir + "\"" : ""));
                     psi.UseShellExecute = false;
                     try { Win.AllowSetForegroundWindow(-1); } catch (Exception) { }
                     Process.Start(psi);
@@ -16753,6 +16769,7 @@ Write-Output 'FILES OK'
                         Thread.Sleep(40);
                         foreach (IntPtr w in Win.ChromeWindows()) if (!before.Contains(w)) { found = w; break; }
                     }
+                    if (found != IntPtr.Zero && !Fullscreen.OnTvMonitor(found, tv)) { Log.Write("app opened on the other screen - moved at once"); Fullscreen.Ensure(found, tv); }
                     if (found != IntPtr.Zero)
                     {
                         // a short moment for TV Mode to switch it to full screen, then straight in (the rest happens in the background)
@@ -16943,6 +16960,7 @@ Write-Output 'FILES OK'
             if (phoneHooked) return; phoneHooked = true;
             PhoneLink.OnMsg = delegate(string json) { try { BeginInvoke(new Action(delegate { PhoneEvent(json); })); } catch (Exception) { } };
             PhoneLink.Start();
+            KeepAwake();
         }
         void PhoneReply(string kind, string text) { PhoneLink.Send(JarvisFriends.Json("t", kind, "text", text, "name", Bot.Name)); }
         // spoken replies on the phone: the text goes right away, his real voice follows a moment later
@@ -16975,6 +16993,10 @@ Write-Output 'FILES OK'
                 return;
             }
             if (t == "sync") { PhoneLink.Send(JarvisFriends.Json("t", "hist", "name", Bot.Name, "hist", VoiceAi.RecentConvo(12))); return; }
+            if (t == "getset") { PhoneSettings(); return; }
+            if (t == "set") { PhoneSet(VoiceAi.Field(json, "key"), VoiceAi.Field(json, "val")); return; }
+            if (t == "screen") { int mo; int.TryParse(VoiceAi.Field(json, "mon"), out mo); PhoneScreen(mo); return; }
+            if (t == "power") { PhonePower(VoiceAi.Field(json, "do")); return; }
             if (t == "voice")
             {
                 string url = VoiceAi.Field(json, "url"); phoneSpeak = true;
@@ -17104,6 +17126,98 @@ Write-Output 'FILES OK'
         {
             return "New in Klyne: you can text or talk to me from your phone - say pair my phone and scan the code. Send me a TikTok, YouTube or Instagram video and I'll learn from it. " +
                    "And I can make friends with other people's " + Bot.Name + " - ask for my friend code";
+        }
+
+        // ===== PHONE APP: his settings (live), the PC's screen, restart =====
+        static readonly string[] GemVoices = { "Charon", "Fenrir", "Puck", "Orus", "Algieba", "Alnilam", "Schedar", "Gacrux", "Iapetus", "Umbriel", "Kore", "Aoede", "Leda", "Zephyr" };
+        void PhoneSettings()
+        {
+            string gv = Settings.Get("edgevoice", "").Length > 0 ? "" : Settings.Get("geminivoice", "Charon");
+            string voice = gv.Length > 0 && gv != "off" ? gv : Tts.Voice;
+            PhoneLink.Send(JarvisFriends.Json("t", "settings", "name", Bot.Name, "voice", voice,
+                "voices", string.Join("|", GemVoices) + "|" + string.Join("|", Tts.Names),
+                "persona", VoiceAi.Persona, "traits", string.Join("|", VoiceAi.MyTraits().ToArray()),
+                "brain", VoiceAi.Brain, "voicereply", Settings.Get("voicereply", "on"), "convo", Settings.Get("convo", "off"),
+                "keepawake", Settings.Get("keepawake", "on"), "pc", Environment.MachineName));
+        }
+        void PhoneSet(string key, string val)
+        {
+            val = (val ?? "").Trim(); string said = null;
+            switch (key)
+            {
+                case "name":
+                    val = Regex.Replace(val, "[^A-Za-z0-9 '\\-]", "").Trim();
+                    if (val.Length < 2 || val.Length > 20) { said = "Names need 2 to 20 letters"; break; }
+                    Bot.Set(val); said = "Okay - I'm " + Bot.Name + " now"; break;
+                case "voice":
+                    if (Array.IndexOf(GemVoices, val) >= 0) { Settings.Set("edgevoice", ""); Settings.Set("geminivoice", val); Settings.Set("livevoice", val); }
+                    else if (Array.IndexOf(Tts.Names, val) >= 0) { Settings.Set("edgevoice", ""); Settings.Set("geminivoice", "off"); Tts.Voice = val; Settings.Set("ttsvoice3", val); }
+                    else { said = "I don't have that voice"; break; }
+                    said = "This is how I sound now"; break;
+                case "persona":
+                    if (val != "doom") val = "jarvis";
+                    VoiceAi.Persona = val; Settings.Set("persona", val); Tts.Speed = val == "doom" ? 0.86 : 1.0;
+                    said = val == "doom" ? "Doom mode. Tell Doom what you require." : "Back to normal. At your service."; break;
+                case "traits":
+                    VoiceAi.SetTraits(new List<string>(val.Split('|'))); said = "Got it - that's who I am now"; break;
+                case "brain":
+                    if (val != "saver" && val != "max") val = "smart";
+                    Settings.Set("brain", val); said = val == "max" ? "Max brain - smartest, costs the most" : val == "saver" ? "Saver brain - cheapest" : "Smart brain - the balanced one"; break;
+                case "voicereply": case "convo": case "keepawake":
+                    Settings.Set(key, val == "on" ? "on" : "off"); if (key == "keepawake") KeepAwake(); break;
+                default: return;
+            }
+            Log.Write("phone: setting " + key + " -> " + (key == "traits" ? "(" + val.Split('|').Length + " traits)" : val));
+            PhoneSettings();
+            if (said != null) { bool sp = phoneSpeak; phoneSpeak = true; PhoneSay(said); phoneSpeak = sp; }
+        }
+        // the PC's screen for the phone app (one monitor, about 1280 wide)
+        void PhoneScreen(int mon)
+        {
+            Screen[] all = Screen.AllScreens;
+            Rectangle b = mon >= 0 && mon < all.Length ? all[mon].Bounds : scr;
+            int n = all.Length;
+            new Thread(delegate()
+            {
+                try
+                {
+                    int w = Math.Min(1280, b.Width), h = (int)((long)b.Height * w / b.Width);
+                    byte[] jpg;
+                    using (Bitmap full = new Bitmap(b.Width, b.Height))
+                    {
+                        using (Graphics g = Graphics.FromImage(full)) g.CopyFromScreen(b.Location, Point.Empty, b.Size);
+                        using (Bitmap small = new Bitmap(w, h))
+                        {
+                            using (Graphics g2 = Graphics.FromImage(small)) { g2.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear; g2.DrawImage(full, 0, 0, w, h); }
+                            System.Drawing.Imaging.ImageCodecInfo codec = null;
+                            foreach (System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") codec = c;
+                            System.Drawing.Imaging.EncoderParameters ep = new System.Drawing.Imaging.EncoderParameters(1);
+                            ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 55L);
+                            using (MemoryStream ms = new MemoryStream()) { small.Save(ms, codec, ep); jpg = ms.ToArray(); }
+                        }
+                    }
+                    string url = PhoneLink.Upload(jpg);
+                    if (url != null) PhoneLink.Send(JarvisFriends.Json("t", "shot", "url", url, "mon", mon.ToString(), "mons", n.ToString()));
+                }
+                catch (Exception ex) { Log.Write("phone: screen - " + ex.Message); }
+            }) { IsBackground = true }.Start();
+        }
+        // restart from the phone (never during a game); "cancel" stops a restart that's counting down
+        void PhonePower(string what)
+        {
+            if (what == "cancel") { try { Process.Start(new ProcessStartInfo("shutdown.exe", "/a") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception) { } PhoneReply("say", "Okay - restart cancelled"); Log.Write("phone: restart cancelled"); return; }
+            if (what != "restart") return;
+            if (gameMode || GameStillRunning()) { PhoneReply("say", "A game's running on the PC - I won't restart it"); return; }
+            Log.Write("phone: restarting the PC in 20 seconds (asked from the phone)");
+            PhoneReply("say", "Restarting your PC in 20 seconds. Tap cancel restart to stop it. I'll be back once Windows signs in");
+            try { Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 20 /c \"Restarting - asked from the Klyne phone app\"") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception ex) { Log.Write("phone: restart - " + ex.Message); }
+        }
+        // while a phone is paired the PC doesn't go to sleep (the screen still can), so Jarvis can work while he's away
+        [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint f);
+        void KeepAwake()
+        {
+            bool on = PhoneLink.Paired && Settings.Get("keepawake", "on") == "on";
+            try { BeginInvoke(new Action(delegate { SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); })); } catch (Exception) { }
         }
         void FriendsHook()
         {
@@ -23167,7 +23281,7 @@ Write-Output 'FILES OK'
             if (Settings.Get("voicereply", "on") != "off" && (Environment.TickCount - speakUntil < 0 || (failed && recent)))
             {
                 Tts.Speak(s);
-                if (s.TrimEnd().EndsWith("?") || failed || KeepListening()) FollowUp();
+                if (s.TrimEnd().EndsWith("?") || KeepListening()) FollowUp();     // a finished task doesn't keep the mic open
             }
         }
         // Jarvis asked you something ("After he ended up where?"): it listens for your answer - no "Jarvis" needed
@@ -23215,7 +23329,7 @@ Write-Output 'FILES OK'
         {
             if (Environment.TickCount - goneUntil < 0) return false;
             if (talkLock && !gameMode) return false;      // conversation mode: the always-on listener already takes everything
-            if (Settings.Get("convo", "on") == "off" || gameMode || Environment.TickCount - convoAt > 20000) return false;
+            if (Settings.Get("convo", "off") != "on" || gameMode || Environment.TickCount - convoAt > 20000) return false;
             if (view.NowOn && view.NowPlaying && !IsMusicApp(nowApp)) return false;
             return true;
         }

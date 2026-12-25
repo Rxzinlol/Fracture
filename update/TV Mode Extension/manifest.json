@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Fracture - TV Mode",
-  "version": "4.36",
+  "version": "4.37",
   "description": "PS5-style D-pad navigation with a highlight on every movie, show and video, plus the TV Hub keyboard when you pick a search box.",
   "background": {
     "service_worker": "background.js"
