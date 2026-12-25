@@ -176,6 +176,7 @@
     </div>
     <div class="row"><input id="typeBox" class="tbox" placeholder="Type on your PC…" autocomplete="off" autocapitalize="off"><button class="rb send" id="typeSend" aria-label="Type it">➤</button></div>
     <p class="hint" id="shotHint">Loading your screen…</p>
+    <p class="hint">This view updates every few seconds. For smooth video and full control, use <a href="https://remotedesktop.google.com/access" target="_blank" rel="noopener" style="color:var(--blue2)">Chrome Remote Desktop</a> (ask Jarvis to set it up).</p>
   </div>
 </div>
 
@@ -272,7 +273,8 @@
     }
     if (m.t === "audio" && m.url) { playVoice(m.url); return; }
     if (m.t === "settings") { showSettings(m); return; }
-    if (m.t === "shot") { showShot(m); return; }
+    if (m.t === "mon") { shotMon = parseInt(m.mon || "0", 10) || 0; return; }
+    if (m.t === "shot") { if (m.mon !== undefined) shotMon = parseInt(m.mon, 10) || 0; if (!$("screen").classList.contains("show")) { $("screen").classList.add("show"); liveOn = false; $("shotLive").textContent = "▶ Live"; } showShot(m); return; }
     if (m.t === "say" && m.text) {
       stopTyping();
       add("him", m.text);
@@ -535,11 +537,11 @@
       $("shotMon").style.display = shotMons > 1 ? "" : "none";
     } catch (e) {}
     // live: the next picture as soon as this one is shown (the relay sets the pace), for up to 5 minutes after the last touch
-    if (liveOn && $("screen").classList.contains("show")) { if (Date.now() > liveUntil) setLive(false); else setTimeout(askShot, 350); }
+    if (liveOn && $("screen").classList.contains("show")) { if (Date.now() > liveUntil) setLive(false); else setTimeout(askShot, 3200); }
   }
   function setLive(on) { liveOn = on; $("shotLive").textContent = on ? "⏸ Pause" : "▶ Live"; if (on) { liveUntil = Date.now() + 300000; askShot(); } }
   const touched = () => { liveUntil = Date.now() + 300000; if (!liveOn) setLive(true); };
-  function input(o) { touched(); o.t = "input"; o.mon = String(shotMon); send(o).catch(() => {}); setTimeout(askShot, 450); }
+  function input(o) { touched(); o.t = "input"; o.mon = String(shotMon); send(o).catch(() => {}); setTimeout(() => { shotPending = false; askShot(); }, 900); }
   $("shotImg").addEventListener("click", (e) => {
     const r = $("shotImg").getBoundingClientRect(); if (!r.width) return;
     const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
