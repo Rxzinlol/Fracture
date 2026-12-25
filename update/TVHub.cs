@@ -1730,6 +1730,13 @@ namespace TVHub
             using (Brush tb = new SolidBrush(Color.FromArgb(210, 200, 208, 235)))
             {
                 float w = Row(g, null, items, 0, cy, f, d, tb, false);
+                // never spill past its space (it ran out of small tiles): drop hints from the end until the rest fits
+                while (w > area.Width && items.Length > 2)
+                {
+                    string[] less = new string[items.Length - 2]; Array.Copy(items, less, less.Length); items = less;
+                    w = Row(g, null, items, 0, cy, f, d, tb, false);
+                }
+                if (w > area.Width) return;
                 float tw = tail != null ? g.MeasureString(tail, f).Width + d * 0.95f : 0;
                 bool showTail = tail != null && w + tw < area.Width;
                 float total = w + (showTail ? tw : 0);
