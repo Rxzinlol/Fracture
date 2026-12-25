@@ -14882,6 +14882,32 @@ Write-Output 'FILES OK'
             }
             return "I opened " + pick + " in the TV's Play Store but didn't see an Install button - it may not be available for TV";
         }
+        // switch the TV to HDMI n by opening that input directly (HDMI 1 = the first HDMI passthrough input the TV lists).
+        // If the TV just turned on, it waits a few seconds first: the clean home screen comes up on power-on and would cover it.
+        static int tvOnAt = -100000;
+        bool TvSwitchHdmi(int n)
+        {
+            try
+            {
+                string ids = TvEye.Shell("dumpsys tv_input", 10000) ?? "";
+                List<int> hw = new List<int>(); string svc = null;
+                foreach (Match m in Regex.Matches(ids, "([\\w.]+/[\\w.]*PassThroughService)/HW(\\d+)"))
+                { int h = int.Parse(m.Groups[2].Value); if (!hw.Contains(h)) hw.Add(h); svc = m.Groups[1].Value; }
+                hw.Sort();
+                if (svc == null || n < 1 || n > hw.Count) return false;
+                int wait = 4500 - (Environment.TickCount - tvOnAt); if (wait > 0) Thread.Sleep(wait);
+                string id = Uri.EscapeDataString(svc + "/HW" + hw[n - 1]);
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    TvEye.Shell("am start -a android.intent.action.VIEW -d content://android.media.tv/passthrough/" + id, 8000);
+                    Thread.Sleep(2500);
+                    if (TvEye.FrontApp() != "com.gathin.tvhome") { Log.Write("tv: switched to HDMI " + n); return true; }
+                }
+                Log.Write("tv: HDMI " + n + " didn't stay on screen");
+                return false;
+            }
+            catch (Exception ex) { Log.Write("tv: hdmi - " + ex.Message); return false; }
+        }
         void TvControl(string what, string val)
         {
             what = (what ?? "").ToLowerInvariant().Trim(); val = (val ?? "").Trim();
@@ -14890,7 +14916,7 @@ Write-Output 'FILES OK'
             int n = 1; Match nm = Regex.Match(val, "\\d+"); if (nm.Success) n = Math.Max(1, Math.Min(50, int.Parse(nm.Value)));
             switch (what)
             {
-                case "on": args = "on"; spoken = "TV's on"; break;
+                case "on": args = "on"; spoken = "TV's on"; tvOnAt = Environment.TickCount; break;
                 case "off": args = "off"; spoken = "TV's off"; break;
                 case "power": args = "power"; spoken = "Done"; break;
                 case "status": args = "status"; break;
@@ -14950,6 +14976,12 @@ Write-Output 'FILES OK'
                 {
                     Log.Write("tv: OK not pressed - the TV is on its network page and OK could switch its Wi-Fi off");
                     Post(delegate { Say("Your TV's on its Wi-Fi page, so I won't press OK there. Pressing it could turn off the TV's Wi-Fi, and I'd lose the TV. What do you want me to do?"); });
+                    return;
+                }
+                // HDMI: opened as the input itself (the remote key alone got undone by the home screen right after the TV turned on)
+                if (a2.StartsWith("key TV_INPUT_HDMI_") && TvEye.Ready && TvSwitchHdmi(int.Parse(a2.Substring(18))))
+                {
+                    Post(delegate { if (sp.Length > 0 && Environment.TickCount - tvAiSaidAt > 20000) Say(sp); });
                     return;
                 }
                 if ((a2.StartsWith("key ") || a2.StartsWith("app ")) && TvEye.Ready)
@@ -21729,9 +21761,13 @@ Write-Output 'FILES OK'
                 string ip = TvIp;
                 if (ip.Length > 0)
                 {
-                    string r = TvRun(ip + " on", 50000); Log.Write("pc on tv: tv on -> " + r);
+                    string r = TvRun(ip + " on", 50000); tvOnAt = Environment.TickCount; Log.Write("pc on tv: tv on -> " + r);
                     Thread.Sleep(2500);
-                    if (inp.Length > 0) { r = TvRun(ip + " key TV_INPUT_HDMI_" + inp, 15000); Log.Write("pc on tv: input HDMI " + inp + " -> " + r); }
+                    if (inp.Length > 0)
+                    {
+                        int hn; if (int.TryParse(inp, out hn) && TvEye.Ready && TvSwitchHdmi(hn)) Log.Write("pc on tv: input HDMI " + inp + " -> opened");
+                        else { r = TvRun(ip + " key TV_INPUT_HDMI_" + inp, 15000); Log.Write("pc on tv: input HDMI " + inp + " -> " + r); }
+                    }
                 }
                 else Post(delegate { Say("I can't reach the TV on the network, so switch it to the PC's HDMI yourself"); });
                 if (inp.Length == 0) return;
